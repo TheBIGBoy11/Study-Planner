@@ -20,6 +20,10 @@ export const PROMPT_FIELDS = [
   ['criteria', 'Completion criteria'],
 ];
 
+/** A GitHub repository as "owner/name". */
+export const isRepo = (v) => typeof v === 'string' && /^\w[\w.-]*\/[\w.-]+$/.test(v) && !/\/\.+$/.test(v);
+export const sameRepo = (a, b) => Boolean(a && b) && a.toLowerCase() === b.toLowerCase();
+
 export const emptyState = () => ({
   version: SCHEMA_VERSION, modules: [], assignments: [], agents: [], steps: [], prompts: [], timeEntries: [], timer: null,
 });
@@ -59,6 +63,8 @@ export function validate(state) {
       if (a.plannedStart > a.deadline) fail('The planned start is after the end.');
     }
     if (a.memory !== undefined && typeof a.memory !== 'string') fail(`"${a.title}" has an invalid memory log.`);
+    if (a.repo && !isRepo(a.repo)) fail(`"${a.title}" has an invalid GitHub link.`);
+    if (a.repoFolder && typeof a.repoFolder !== 'string') fail(`"${a.title}" has an invalid GitHub link.`);
     amount(a.effortHours, 'Planned effort');
     amount(a.actualHours, 'Actual time');
     amount(a.progress, 'Progress', 100);

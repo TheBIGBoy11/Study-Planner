@@ -6,6 +6,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { gitSandbox } from './git-sandbox.js';
 
 const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'planner-app-'));
 const shots = process.env.STUDY_PLANNER_SHOTS;
@@ -23,9 +24,26 @@ await fs.writeFile(path.join(dir, 'sessions', 'proj', 'S1.jsonl'), [
 
 process.env.STUDY_PLANNER_CLAUDE = path.join(dir, 'missing.js');
 await fs.mkdir(path.join(dir, 'project'));
-dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path.join(dir, 'project')] });
+let picked = path.join(dir, 'project');
+dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [picked] });
 
 if (process.env.STUDY_PLANNER_SAMPLE) process.env.FAKE_ANSWER = await fs.readFile(process.env.STUDY_PLANNER_SAMPLE, 'utf8');
+
+// GitHub is replaced by local folders and made-up answers. Nothing reaches the internet.
+const box = await gitSandbox(dir);
+let online = true;
+globalThis.fetch = async (url) => {
+  if (!online) throw new TypeError('fetch failed');
+  const { pathname } = new URL(url);
+  const repo = (name, more) => ({ full_name: name, private: false, description: '', language: 'JavaScript', default_branch: 'main', archived: false, pushed_at: '2026-05-01T10:00:00Z', open_issues_count: 0, ...more });
+  if (pathname === '/user') return Response.json({ login: 'me' });
+  if (pathname === '/user/repos') return Response.json([repo('me/Demo', { description: 'Path search <b>' }), repo('me/Notes', { private: true })]);
+  if (pathname === '/repos/me/Demo') return Response.json(repo('me/Demo'));
+  if (pathname === '/repos/me/Demo/commits') return Response.json([{ sha: 'abcdef1234', commit: { message: 'First version\n\nMore', author: { name: 'Me', date: '2026-05-01T10:00:00Z' } } }]);
+  if (pathname === '/repos/me/Demo/contents') return Response.json([{ name: 'README.md', type: 'file' }, { name: 'src', type: 'dir' }]);
+  if (pathname === '/repos/me/Demo/readme') return new Response('# Demo\n\nHello **there** <img src=x onerror=alert(1)>');
+  return new Response('{}', { status: 404 });
+};
 
 let copied = '';
 const opened = [];
@@ -35,7 +53,7 @@ shell.openExternal = async (u) => { opened.push(u); };
 
 let code = 0;
 const passed = (t) => console.log(`ok  ${t}`);
-const deadlineGuard = setTimeout(() => { console.error('Timed out'); app.exit(1); }, 120000);
+const deadlineGuard = setTimeout(() => { console.error('Timed out'); app.exit(1); }, 180000);
 await import('../src/main.js');
 
 // Not awaited at the top level: Electron only becomes ready once this file has finished loading.
@@ -421,6 +439,79 @@ try {
   await click('Overview', '#nav');
   passed('entries can be edited and deleted; finishing shows the recorded time');
 
+  // GitHub and Git
+  online = false;
+  await click('GitHub', '#nav');
+  await sees('GitHub could not be reached');
+  online = true;
+  await click('Try again');
+  await sees('me/Notes'); await sees('Path search <b>');
+  await shot('25-github');
+  await js("(() => { const e = document.querySelector('#repo-filter'); e.value = 'path'; e.dispatchEvent(new Event('input', { bubbles: true })); })()");
+  await until("!document.querySelector('#repo-list').innerText.includes('me/Notes')");
+  await click('me/Demo');
+  await sees('First version'); await sees('src/'); await sees('<img src=x onerror=alert(1)>');
+  await shot('26-repository');
+  await click('Open on GitHub');
+  assert.equal(opened.at(-1), 'https://github.com/me/Demo');
+  await click('Link to an assignment');
+  await until("document.querySelector('dialog[open]')");
+  await js(`(() => { const e = document.querySelector('dialog[open] [name=id]'); e.value = [...e.options].find((o) => o.text.endsWith('Problem set 4')).value; })()`);
+  await click('Link', 'dialog[open]');
+  await sees('Not on this PC yet');
+  passed('repositories can be searched, opened and linked, and a lost connection is explained');
+
+  picked = path.join(dir, 'project');
+  await click('Choose existing folder');
+  await sees('not a Git project', '#toast');
+  await click('Copy to this PC');
+  await submit({}, 'Copy to this PC');
+  await sees('Everything is committed');
+  const clone = path.join(dir, 'project', 'Demo');
+  assert.equal((await data()).assignments.find((a) => a.title === 'Problem set 4').repoFolder, clone);
+  await fs.writeFile(path.join(clone, 'solution.md'), 'x'); await fs.writeFile(path.join(clone, 'private.txt'), 'x');
+  await click('Refresh', '#git');
+  await sees('solution.md', '#git');
+  await click('Commit…');
+  await until("document.querySelector('dialog[open]')");
+  await click('Commit', 'dialog[open]');
+  await sees('Describe what you changed', 'dialog[open]');
+  await js(`document.querySelector('dialog[open] [value="private.txt"]').click()`);
+  await shot('27-commit');
+  await submit({ message: 'Add the solution' }, 'Commit');
+  await sees('Add the solution', '#git'); await sees('private.txt', '#git');
+  assert.equal(box.run(box.demo, 'log', '--format=%s'), 'Add README.md', 'a commit alone uploads nothing');
+  await js("document.querySelector('#repository').scrollIntoView()");
+  await shot('28-git');
+  await js("document.querySelector('#lang').click()"); await sees('Hochzuladen'); await js("document.querySelector('#repository').scrollIntoView()"); await shot('29-git-german'); await js("document.querySelector('#lang').click()");
+  await click('Upload…');
+  await sees('Everyone can see what you upload', 'dialog[open]'); await sees('Add the solution', 'dialog[open]');
+  await shot('30-upload');
+  await click('Cancel', 'dialog[open]');
+  assert.equal(box.run(box.demo, 'log', '--format=%s'), 'Add README.md', 'cancelling uploads nothing');
+  await click('Upload…');
+  await submit({}, 'Upload');
+  await sees('0 commits', '#git');
+  assert.equal(box.run(box.demo, 'log', '-1', '--format=%s'), 'Add the solution');
+  box.run(box.other, 'pull', '-q'); await box.elsewhere('feedback.txt', 'good');
+  await click('Check GitHub');
+  await sees('1 commit', '#git');
+  await click('Get changes');
+  await sees('Add feedback.txt', '#git');
+  assert.equal(await fs.readFile(path.join(clone, 'feedback.txt'), 'utf8'), 'good');
+  await click('Edit', '#main .head .actions');
+  await submit({ notes: 'Linked' }, 'Save');
+  await sees('me/Demo');
+  await click('Unlink', '#repository');
+  await submit({}, 'Unlink');
+  await sees('No repository linked');
+  await fs.access(path.join(clone, 'solution.md'));
+  picked = clone;
+  await click('Choose folder on this PC');
+  await sees('me/Demo', '#repository'); await sees('Add feedback.txt', '#git');
+  passed('Git: copy, commit chosen files, upload after confirming, get changes, unlink without deleting');
+
+  await click('Overview', '#nav');
   const before = await data();
   wc.reload();
   await sees('Linear Algebra');

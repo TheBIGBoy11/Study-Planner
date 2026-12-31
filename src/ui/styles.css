@@ -121,7 +121,12 @@ button.clash { padding: 1px 6px; border-color: var(--warn); color: var(--warn); 
 .n-box text { text-anchor: middle; fill: var(--ink); font-size: 13px; font-variant-numeric: tabular-nums; } .n-box .n-label { fill: var(--muted); font-size: 10px; } .n-box .n-title { font-weight: 600; }
 .n-line { stroke: var(--line); fill: none; } .n-link { fill: none; stroke: var(--field); stroke-width: 1.5; } .n-link.critical { stroke: var(--bad); stroke-width: 2.5; } .arrow { fill: var(--field); } .arrow-critical { fill: var(--bad); }
 .n-table { margin-top: 12px; } .n-table summary { cursor: pointer; color: var(--accent); } .n-table table { margin-top: 8px; }
-.checks { grid-column: span 2; margin: 0; padding: 0; border: 0; display: grid; gap: 6px; max-height: 160px; overflow-y: auto; } .checks label { display: flex; align-items: center; gap: 8px; font-weight: 400; } .checks input { width: auto; flex: none; }
+.checks { grid-column: span 2; margin: 0; padding: 0; border: 0; display: grid; gap: 6px; max-height: 160px; overflow-y: auto; } .checks label { display: flex; align-items: center; gap: 8px; font-weight: 400; } .checks input { width: auto; flex: none; } .checks.tall { max-height: 34vh; } .checks legend { margin-bottom: 6px; }
+
+/* GitHub */
+.search { max-width: 420px; margin-bottom: 14px; }
+.repo-line { display: flex; align-items: center; gap: 8px; } .git-facts { margin-top: 14px; } .git-actions { margin-top: 14px; } .git-title { margin: 20px 0 8px; }
+.files .sub { display: inline; margin-left: 6px; font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; }
 
 /* Facts */
 .facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 20px 28px; margin: 24px 0 0; padding: 20px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; }
