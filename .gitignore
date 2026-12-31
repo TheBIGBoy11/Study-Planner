@@ -1,0 +1,8 @@
+node_modules/
+
+# Personal planner data and logs never belong in the repository
+planner.json
+planner*.json
+*.log
+.env
+.claude/

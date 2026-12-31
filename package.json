@@ -1,0 +1,17 @@
+{
+  "name": "study-planner",
+  "productName": "Study Planner",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Local planner for modules, assignments, agents and prompts.",
+  "type": "module",
+  "main": "src/main.js",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test test/unit.test.js",
+    "test:app": "electron test/app-check.js"
+  },
+  "devDependencies": {
+    "electron": "^45.8.3"
+  }
+}
