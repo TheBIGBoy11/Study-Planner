@@ -25,6 +25,8 @@ const PATHS = {
   data: 'M4 6c0-4 16-4 16 0v12c0 4-16 4-16 0zM4 6c0 4 16 4 16 0M4 12c0 4 16 4 16 0',
   plus: 'M12 5v14M5 12h14',
   schedule: 'M4 4v16h16M8 7h7M10 12h8M8 17h5',
+  timetable: 'M4 5h16v15H4zM4 10h16M9 3v4M15 3v4M9 10v10M15 10v10',
+  branch: 'M7 8v8M7 8a2.500 2.500 0 1 0 0-5 2.500 2.500 0 0 0 0 5zM7 21a2.500 2.500 0 1 0 0-5 2.500 2.500 0 0 0 0 5zM17 10a2.500 2.500 0 1 0 0-5 2.500 2.500 0 0 0 0 5zM17 10c0 4-10 2-10 6',
   caret: 'm9 6 6 6-6 6',
   play: 'M8 5l11 7-11 7z',
   stop: 'M7 7h10v10H7z',
@@ -106,14 +108,17 @@ export function field(f, value) {
   else if (f.type === 'select') input = html`<select id="${id}" name="${f.name}">${f.options.map(([k, label]) => html`<option value="${k}" ${k === v ? html`selected` : ''}>${label}</option>`)}</select>`;
   else if (f.type === 'icons') {
     return html`<fieldset class="icon-picker"><legend>${f.label}</legend>${Object.entries(MODULE_ICONS).map(([k, label]) => html`<label title="${tr(label)}"><input type="radio" name="${f.name}" value="${k}" aria-label="${tr(label)}" ${k === (v || 'book') ? html`checked` : ''}>${icon(k)}</label>`)}</fieldset>`;
+  } else if (f.type === 'colors') {
+    return html`<fieldset class="icon-picker"><legend>${f.label}</legend>${f.options.map(([k, label]) => html`<label title="${label}"><input type="radio" name="${f.name}" value="${k}" aria-label="${label}" ${k === v ? html`checked` : ''}><span class="swatch c-${k}"></span></label>`)}</fieldset>`;
   } else input = html`<input id="${id}" name="${f.name}" type="${f.type || 'text'}" value="${v}" ${f.type === 'number' ? html`min="0" step="${f.step || 1}" max="${f.max || 100000}"` : ''} placeholder="${f.placeholder || ''}">`;
   return html`<div class="field ${f.half ? 'half' : ''}"><label for="${id}">${f.label}</label>${input}${f.hint && html`<small>${f.hint}</small>`}</div>`;
 }
 
-export async function formDialog({ title, fields, values = {}, submit = tr('Save'), onSubmit }) {
+export async function formDialog({ title, fields, values = {}, submit = tr('Save'), extra, onSubmit }) {
   return openDialog({
-    title, submit, body: html`<div class="fields">${fields.map((f) => field(f, values[f.name]))}</div>`,
-    onSubmit: (form) => {
+    title, submit, extra, body: html`<div class="fields">${fields.map((f) => field(f, values[f.name]))}</div>`,
+    onSubmit: (form, button) => {
+      if (button === 'extra') return 'extra';
       const out = {};
       for (const f of fields) {
         const el = form.elements[f.name];

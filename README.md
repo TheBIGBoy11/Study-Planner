@@ -10,11 +10,14 @@ If the `node_modules` folder is missing, the first start downloads Electron, whi
 ## What it does
 
 - **Overview:** assignments and projects with the nearest deadline first (overdue, then upcoming, undated, completed), and modules in alphabetical order.
-- **Module → Assignment/Project → Agent:** a page for each level. Masters, sub-agents and single agents are counted individually.
+- **Module → Assignment/Project → Agent:** a page for each level. An assignment can be of type Assignment, Project, Hardware or Operating systems. Masters, sub-agents and single agents are counted individually.
 - **Work log:** tasks with status, result and changed files. *Revisions* (existing work changed) and *additions* (new work) are counted separately, and one task can have both.
+- **Timetable:** classes with weekday, free start and end time, module, room, teacher and color. The same week repeats. Overlaps are only reported, and the weekend can be shown or hidden.
 - **Schedule:** a Gantt chart with module → assignment/project → task, see below.
 - **Time tracking:** a timer and manual entries, summed per task, assignment and module.
+- **Hardware and operating system:** two free notes per assignment for what a project needs, right below its key facts.
 - **Memory log:** a free text per assignment, below the work log. Paste a note there and replace it whenever you like. The app only stores and shows it.
+- **GitHub and Git:** see your repositories, link one to an assignment, and commit, upload and get changes from there, see below.
 - **Prompt builder:** write, save and link prompts, with a live view of the exact text.
 - **Send to Claude Code:** shows the exact prompt, asks for a project folder and what Claude Code may do, and starts it only after you confirm. The result, tokens and estimated cost (if reported) are kept with the prompt. One run at a time, and you can stop it.
 - **Copy:** shows the exact prompt, then copies it when you confirm. For Claude Code it can also open claude.ai/code. The app keeps a history of copied texts, but does not know whether you sent them.
@@ -47,6 +50,24 @@ Each assignment page has a network plan (critical path method):
 
 Not included: drag and drop, and forecasts.
 
+## GitHub and Git
+
+Git must be installed and signed in to GitHub. If it is not signed in yet, run this in PowerShell:
+
+```powershell
+git credential-manager github login
+```
+
+- **GitHub page:** lists the repositories your account can open, private ones included. A repository page shows its commits (older ones on request), the files at the top level and the README. This only reads from GitHub.
+- **Commit page:** open any commit to see which files it changed and how, all files at that time, and the README at that time.
+- **Linking:** link a repository on its page or on an assignment. Then copy it to this PC, or choose the folder if you already have it. A Git folder without GitHub works too, but can only commit.
+- **Commit** saves the files you tick on this PC. **Upload** first shows the target, whether it is public, and the commits, and starts after you confirm.
+- **Get changes** takes over new commits from GitHub. If your PC and GitHub both have new commits, the app stops and changes nothing. Combine them in a Git program.
+- The numbers for *to get* are from the last contact with GitHub. *Check GitHub* updates them.
+- **Sign-in:** the app asks Git for the sign-in stored on this PC each time it reads from GitHub. It never saves or shows it.
+- Hooks set up in a repository run as they do with Git itself. Only link folders you trust.
+- Not included: creating repositories, switching branches, merging, solving conflicts, issues and pull requests.
+
 ## Direct handoff: setup and limits
 
 Install the Claude Code CLI and sign in once, in PowerShell:
@@ -76,6 +97,8 @@ The app then runs `claude -p` in the folder you chose, with the prompt as input.
 | Modules, assignments, agents, tasks, planned dates, revisions, additions, planned effort, progress | Entered by you |
 | Actual time | Timer or entered by you |
 | Past prompts, token usage, changed files | Imported from a session you pick |
+| Repositories, their commits, files and README | Read from GitHub when you open the page |
+| Branch, changed files, commits of a linked folder | Read from Git on this PC |
 | Anything missing | Shown as "Not recorded", never estimated |
 
 Limits of the import:
@@ -97,11 +120,11 @@ Every change is saved right away. The `backups` folder next to it holds the vers
 
 ## Tests
 
-- `npm test` checks sorting, counting, storage, import, deadline collisions, the timer, time totals and the network plan.
+- `npm test` checks sorting, counting, storage, import, deadline collisions, the timer, time totals, the network plan, and Git and GitHub against throwaway repositories.
 - `npm run test:app` clicks through the real app window using temporary data.
 
 ## Code
 
-- `src/core`: data rules, dates, timer and collisions (`time.js`), the network plan (`network.js`), storage, session import and the Claude Code handoff
+- `src/core`: data rules, dates, timer and collisions (`time.js`), the network plan (`network.js`), storage, session import, the Claude Code handoff, Git (`git.js`) and GitHub (`github.js`)
 - `src/main.js`, `src/preload.cjs`: the desktop window and the only actions the interface may request
-- `src/ui`: the interface, with the chart in `gantt.js`; its translations are in `i18n.js`
+- `src/ui`: the interface, with the chart in `gantt.js` and the GitHub pages in `github.js`; its translations are in `i18n.js`

@@ -6,6 +6,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { gitSandbox } from './git-sandbox.js';
 
 const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'planner-app-'));
 const shots = process.env.STUDY_PLANNER_SHOTS;
@@ -23,9 +24,33 @@ await fs.writeFile(path.join(dir, 'sessions', 'proj', 'S1.jsonl'), [
 
 process.env.STUDY_PLANNER_CLAUDE = path.join(dir, 'missing.js');
 await fs.mkdir(path.join(dir, 'project'));
-dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path.join(dir, 'project')] });
+let picked = path.join(dir, 'project');
+dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [picked] });
 
 if (process.env.STUDY_PLANNER_SAMPLE) process.env.FAKE_ANSWER = await fs.readFile(process.env.STUDY_PLANNER_SAMPLE, 'utf8');
+
+// GitHub is replaced by local folders and made-up answers. Nothing reaches the internet.
+const box = await gitSandbox(dir);
+let online = true;
+globalThis.fetch = async (url) => {
+  if (!online) throw new TypeError('fetch failed');
+  const { pathname, searchParams } = new URL(url);
+  const repo = (name, more) => ({ full_name: name, private: false, description: '', language: 'JavaScript', default_branch: 'main', archived: false, pushed_at: '2026-05-01T10:00:00Z', open_issues_count: 0, ...more });
+  if (pathname === '/user') return Response.json({ login: 'me' });
+  if (pathname === '/user/repos') return Response.json([repo('me/Demo', { description: 'Path search <b>' }), repo('me/Notes', { private: true })]);
+  if (pathname === '/repos/me/Demo') return Response.json(repo('me/Demo'));
+  const commit = (n, message) => ({ sha: String(n).padStart(40, 'a'), commit: { message, author: { name: 'Me', date: '2026-05-01T10:00:00Z' } } });
+  const [newest, oldest] = [commit(30, 'First version\n\nMore'), commit(1, 'Very old')];
+  if (pathname === '/repos/me/Demo/commits') return Response.json(searchParams.get('page') === '1' ? [newest, ...Array.from({ length: 19 }, (_, i) => commit(29 - i, `Step ${29 - i}`))] : [oldest]);
+  if (pathname === `/repos/me/Demo/commits/${newest.sha}`) return Response.json({ ...newest, parents: [{ sha: oldest.sha }], stats: { additions: 2, deletions: 1 }, files: [{ filename: 'src/find.js', status: 'modified', additions: 2, deletions: 1, patch: '-old line\n+<b>new line' }] });
+  if (pathname === `/repos/me/Demo/commits/${oldest.sha}`) return Response.json({ ...oldest, parents: [], stats: { additions: 1, deletions: 0 }, files: [{ filename: 'start.txt', status: 'added', additions: 1, deletions: 0 }] });
+  if (pathname.startsWith('/repos/me/Demo/git/trees/')) return Response.json({ tree: (pathname.endsWith(oldest.sha) ? ['start.txt'] : ['README.md', 'src/find.js']).map((path) => ({ path, type: 'blob' })) });
+  if (pathname === '/repos/me/Demo/readme' && searchParams.get('ref') === oldest.sha) return new Response('{}', { status: 404 });
+  if (pathname === '/repos/me/Demo/readme' && searchParams.get('ref')) return new Response('# Demo\n\nREADME from back then');
+  if (pathname === '/repos/me/Demo/contents') return Response.json([{ name: 'README.md', type: 'file' }, { name: 'src', type: 'dir' }]);
+  if (pathname === '/repos/me/Demo/readme') return new Response('# Demo\n\nHello **there** <img src=x onerror=alert(1)>');
+  return new Response('{}', { status: 404 });
+};
 
 let copied = '';
 const opened = [];
@@ -35,7 +60,7 @@ shell.openExternal = async (u) => { opened.push(u); };
 
 let code = 0;
 const passed = (t) => console.log(`ok  ${t}`);
-const deadlineGuard = setTimeout(() => { console.error('Timed out'); app.exit(1); }, 120000);
+const deadlineGuard = setTimeout(() => { console.error('Timed out'); app.exit(1); }, 180000);
 await import('../src/main.js');
 
 // Not awaited at the top level: Electron only becomes ready once this file has finished loading.
@@ -86,8 +111,10 @@ try {
   await submit({ name: 'Linear Algebra' }, 'Add module');
   await sees('No assignments in this module');
   await click('Add assignment');
-  await submit({ title: 'Problem set 4', deadline: day(12), effortHours: '6.5' }, 'Add');
+  await submit({ title: 'Problem set 4', type: 'operating-systems', deadline: day(12), effortHours: '6.5' }, 'Add');
   await sees('Problem set 4');
+  await sees('Operating systems');
+  assert.equal((await data()).assignments[0].type, 'operating-systems');
   await click('Add module', '#nav');
   await submit({ name: 'Algorithms <img src=x onerror=alert(1)>' }, 'Add module');
   await click('Add assignment');
@@ -289,6 +316,75 @@ try {
   assert.ok((await js(`${inRow('Problem set 4', '.sub')}[0].innerText`)).includes('Not recorded'));
   passed('recorded time appears as separate sections under the plan and is summed once per level');
 
+  // Timetable
+  await click('Timetable', '#nav');
+  await sees('No classes yet');
+  await click('Add class');
+  await until("document.querySelector('dialog[open]')");
+  await click('Add', 'dialog[open]');
+  await sees('Enter a title or choose a module.', 'dialog[open]');
+  const ids = Object.fromEntries((await data()).modules.map((x) => [x.name.split(' ')[0], x.id]));
+  await submit({ moduleId: ids.Linear, day: '1', start: '08:15', end: '09:45', room: 'B 201' }, 'Add');
+  await sees('B 201');
+  await click('Add class');
+  await submit({ title: 'Lab <b>', moduleId: ids.Algorithms, day: '1', start: '09:00', end: '10:30', teacher: 'Example' }, 'Add');
+  await sees('These classes overlap:');
+  const boxes = await js("[...document.querySelectorAll('.lesson')].map((e) => { const r = e.getBoundingClientRect(); return [r.left, r.right, r.height]; })");
+  assert.ok(boxes.length === 2 && boxes[0][1] <= boxes[1][0] && Math.abs(boxes[0][2] - 94) < 1, 'overlapping classes stand side by side at the right height');
+  await js(`document.querySelector('[data-act="new-lesson"][data-arg="3"]').click()`);
+  await until("document.querySelector('dialog[open] [name=day]')?.value === '3'");
+  await js("document.querySelector('dialog [value=green]').checked = true");
+  await submit({ title: 'Sports', start: '17:00', end: '18:00' }, 'Add');
+  await sees('17:00 – 18:00');
+  await shot('26-timetable');
+  await js("[...document.querySelectorAll('.lesson')].find((e) => e.innerText.startsWith('Lab')).click()");
+  await submit({ start: '10:00', end: '11:00', day: '6' }, 'Save');
+  await sees('Classes hidden on the weekend: 1.');
+  await click('Show weekend');
+  await sees('Lab <b>');
+  wc.reload();
+  await sees('Linear Algebra');
+  await click('Timetable', '#nav');
+  await sees('Lab <b>'); await sees('Hide weekend');
+  await js("document.querySelector('#lang').click()");
+  await sees('Wochenende ausblenden'); await shot('27-timetable-de');
+  await js("document.querySelector('#lang').click()");
+  await sees('Hide weekend');
+  await js("[...document.querySelectorAll('.lesson')].find((e) => e.innerText.startsWith('Sports')).click()");
+  await until("document.querySelector('dialog[open]')");
+  await click('Delete', 'dialog[open]');
+  await sees('The class is removed from the timetable.', 'dialog[open]:last-of-type');
+  await js("[...document.querySelectorAll('dialog[open] button')].findLast((b) => b.innerText === 'Delete').click()");
+  await until("!document.querySelector('dialog[open]')");
+  await until("!document.querySelector('#main').innerText.includes('Sports')");
+  assert.deepEqual((await data()).lessons.map((l) => [l.title, l.day, l.color]), [['', 1, 'blue'], ['Lab <b>', 6, 'blue']]);
+  await click('Schedule', '#nav');
+  passed('the timetable takes classes, warns about overlaps, hides the weekend, and survives a reload');
+
+  // Notes on hardware and operating system
+  await js(`${inRow('Problem set 4', '.name')}[0].click()`);
+  await sees('Nothing noted yet');
+  const need = (title) => js(`[...document.querySelectorAll('#main section')].find((s) => s.querySelector('h2')?.innerText.trim() === '${title}').querySelector('button').click()`);
+  await need('Hardware');
+  await submit({ hardwareNotes: 'Raspberry Pi 5\nUSB cable <b>' }, 'Save');
+  await need('Operating system');
+  await submit({ osNotes: 'Ubuntu 24.04' }, 'Save');
+  await sees('Raspberry Pi 5\nUSB cable <b>');
+  await click('Edit', '#main .head .actions');
+  await submit({ notes: 'Unrelated edit' }, 'Save');
+  wc.reload();
+  await sees('Assignments and projects');
+  await click('Problem set 4');
+  await sees('Ubuntu 24.04');
+  await shot('25-needs');
+  const noted = (await data()).assignments.find((x) => x.title === 'Problem set 4');
+  assert.deepEqual([noted.hardwareNotes, noted.osNotes, noted.notes], ['Raspberry Pi 5\nUSB cable <b>', 'Ubuntu 24.04', 'Unrelated edit']);
+  await need('Operating system');
+  await submit({ osNotes: '' }, 'Save');
+  await sees('Nothing noted yet');
+  await click('Schedule', '#nav');
+  passed('hardware and operating system notes are kept separately, survive other edits and a reload, and can be removed');
+
   // Memory log
   await js(`${inRow('Problem set 4', '.name')}[0].click()`);
   await sees('No memory log yet');
@@ -421,6 +517,93 @@ try {
   await click('Overview', '#nav');
   passed('entries can be edited and deleted; finishing shows the recorded time');
 
+  // GitHub and Git
+  online = false;
+  await click('GitHub', '#nav');
+  await sees('GitHub could not be reached');
+  online = true;
+  await click('Try again');
+  await sees('me/Notes'); await sees('Path search <b>');
+  await shot('25-github');
+  await js("(() => { const e = document.querySelector('#repo-filter'); e.value = 'path'; e.dispatchEvent(new Event('input', { bubbles: true })); })()");
+  await until("!document.querySelector('#repo-list').innerText.includes('me/Notes')");
+  await click('me/Demo');
+  await sees('First version'); await sees('src/'); await sees('<img src=x onerror=alert(1)>');
+  await shot('26-repository');
+  await click('First version');
+  await sees('README from back then'); await sees('src/find.js'); await sees('All files at that time');
+  await js("document.querySelector('.patch summary').click()");
+  await sees('+<b>new line');
+  await shot('28-commit');
+  await click('Previous commit');
+  await sees('Very old'); await sees('start.txt'); await sees('No README at that time');
+  await click('me/Demo');
+  await click('Show older commits');
+  await sees('Very old');
+  await until("![...document.querySelectorAll('#main button')].some((b) => b.innerText === 'Show older commits')");
+  await click('Very old');
+  await sees('No README at that time');
+  await click('me/Demo');
+  await click('Open on GitHub');
+  assert.equal(opened.at(-1), 'https://github.com/me/Demo');
+  await click('Link to an assignment');
+  await until("document.querySelector('dialog[open]')");
+  await js(`(() => { const e = document.querySelector('dialog[open] [name=id]'); e.value = [...e.options].find((o) => o.text.endsWith('Problem set 4')).value; })()`);
+  await click('Link', 'dialog[open]');
+  await sees('Not on this PC yet');
+  passed('repositories can be searched, opened and linked, and a lost connection is explained');
+
+  picked = path.join(dir, 'project');
+  await click('Choose existing folder');
+  await sees('not a Git project', '#toast');
+  await click('Copy to this PC');
+  await submit({}, 'Copy to this PC');
+  await sees('Everything is committed');
+  const clone = path.join(dir, 'project', 'Demo');
+  assert.equal((await data()).assignments.find((a) => a.title === 'Problem set 4').repoFolder, clone);
+  await fs.writeFile(path.join(clone, 'solution.md'), 'x'); await fs.writeFile(path.join(clone, 'private.txt'), 'x');
+  await click('Refresh', '#git');
+  await sees('solution.md', '#git');
+  await click('Commit…');
+  await until("document.querySelector('dialog[open]')");
+  await click('Commit', 'dialog[open]');
+  await sees('Describe what you changed', 'dialog[open]');
+  await js(`document.querySelector('dialog[open] [value="private.txt"]').click()`);
+  await shot('27-commit');
+  await submit({ message: 'Add the solution' }, 'Commit');
+  await sees('Add the solution', '#git'); await sees('private.txt', '#git');
+  assert.equal(box.run(box.demo, 'log', '--format=%s'), 'Add README.md', 'a commit alone uploads nothing');
+  await js("document.querySelector('#repository').scrollIntoView()");
+  await shot('28-git');
+  await js("document.querySelector('#lang').click()"); await sees('Hochzuladen'); await js("document.querySelector('#repository').scrollIntoView()"); await shot('29-git-german'); await js("document.querySelector('#lang').click()");
+  await click('Upload…');
+  await sees('Everyone can see what you upload', 'dialog[open]'); await sees('Add the solution', 'dialog[open]');
+  await shot('30-upload');
+  await click('Cancel', 'dialog[open]');
+  assert.equal(box.run(box.demo, 'log', '--format=%s'), 'Add README.md', 'cancelling uploads nothing');
+  await click('Upload…');
+  await submit({}, 'Upload');
+  await sees('0 commits', '#git');
+  assert.equal(box.run(box.demo, 'log', '-1', '--format=%s'), 'Add the solution');
+  box.run(box.other, 'pull', '-q'); await box.elsewhere('feedback.txt', 'good');
+  await click('Check GitHub');
+  await sees('1 commit', '#git');
+  await click('Get changes');
+  await sees('Add feedback.txt', '#git');
+  assert.equal(await fs.readFile(path.join(clone, 'feedback.txt'), 'utf8'), 'good');
+  await click('Edit', '#main .head .actions');
+  await submit({ notes: 'Linked' }, 'Save');
+  await sees('me/Demo');
+  await click('Unlink', '#repository');
+  await submit({}, 'Unlink');
+  await sees('No repository linked');
+  await fs.access(path.join(clone, 'solution.md'));
+  picked = clone;
+  await click('Choose folder on this PC');
+  await sees('me/Demo', '#repository'); await sees('Add feedback.txt', '#git');
+  passed('Git: copy, commit chosen files, upload after confirming, get changes, unlink without deleting');
+
+  await click('Overview', '#nav');
   const before = await data();
   wc.reload();
   await sees('Linear Algebra');

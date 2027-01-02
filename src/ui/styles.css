@@ -121,7 +121,22 @@ button.clash { padding: 1px 6px; border-color: var(--warn); color: var(--warn); 
 .n-box text { text-anchor: middle; fill: var(--ink); font-size: 13px; font-variant-numeric: tabular-nums; } .n-box .n-label { fill: var(--muted); font-size: 10px; } .n-box .n-title { font-weight: 600; }
 .n-line { stroke: var(--line); fill: none; } .n-link { fill: none; stroke: var(--field); stroke-width: 1.5; } .n-link.critical { stroke: var(--bad); stroke-width: 2.5; } .arrow { fill: var(--field); } .arrow-critical { fill: var(--bad); }
 .n-table { margin-top: 12px; } .n-table summary { cursor: pointer; color: var(--accent); } .n-table table { margin-top: 8px; }
-.checks { grid-column: span 2; margin: 0; padding: 0; border: 0; display: grid; gap: 6px; max-height: 160px; overflow-y: auto; } .checks label { display: flex; align-items: center; gap: 8px; font-weight: 400; } .checks input { width: auto; flex: none; }
+.checks { grid-column: span 2; margin: 0; padding: 0; border: 0; display: grid; gap: 6px; max-height: 160px; overflow-y: auto; } .checks label { display: flex; align-items: center; gap: 8px; font-weight: 400; } .checks input { width: auto; flex: none; } .checks.tall { max-height: 34vh; } .checks legend { margin-bottom: 6px; }
+
+/* Timetable */
+.timetable { display: grid; grid-template-columns: 60px repeat(5, minmax(108px, 1fr)); margin-top: 16px; overflow-x: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; } .timetable.seven { grid-template-columns: 60px repeat(7, minmax(96px, 1fr)); }
+.t-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-height: 44px; padding: 6px 8px 6px 10px; border-bottom: 1px solid var(--line); font-weight: 600; } .t-head.now { color: var(--accent); } .t-head span { overflow: hidden; text-overflow: ellipsis; }
+.t-hours { position: relative; } .t-hours span { position: absolute; right: 8px; padding-top: 2px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.t-day { position: relative; border-left: 1px solid var(--line); background-image: linear-gradient(var(--line) 1px, transparent 1px); background-size: 100% 64px; background-position: 0 -1px; } .t-day.now { background-color: color-mix(in srgb, var(--tint) 35%, transparent); }
+.lesson { --c: var(--accent); position: absolute; display: flex; flex-direction: column; align-items: stretch; justify-content: flex-start; padding: 3px 7px; overflow: hidden; text-align: left; font-size: 12px; line-height: 1.35; border: 1px solid var(--c); border-left-width: 4px; background: color-mix(in srgb, var(--c) 20%, var(--panel)); }
+.lesson:hover { border-color: var(--ink); } .lesson b { font-size: 13px; font-weight: 600; } .lesson b, .lesson span { flex: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.c-blue { --c: #3b82c4; } .c-green { --c: #3a9a68; } .c-orange { --c: #d0802a; } .c-red { --c: #cf4f48; } .c-purple { --c: #8d68c9; } .c-grey { --c: #7b8b92; }
+.swatch { display: block; width: 20px; height: 20px; border-radius: 50%; background: var(--c); }
+
+/* GitHub */
+.search { max-width: 420px; margin-bottom: 14px; }
+.repo-line { display: flex; align-items: center; gap: 8px; } .git-facts { margin-top: 14px; } .git-actions { margin-top: 14px; } .git-title { margin: 20px 0 8px; }
+.files .sub { display: inline; margin-left: 6px; font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; }
 
 /* Facts */
 .facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 20px 28px; margin: 24px 0 0; padding: 20px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; }
@@ -156,7 +171,9 @@ label, legend { font-weight: 600; font-size: 13px; }
 dialog { width: min(560px, 92vw); max-height: 90vh; border: 1px solid var(--line); border-radius: 14px; padding: 24px; background: var(--bg); color: var(--ink); box-shadow: var(--shadow); }
 dialog.wide { width: min(780px, 92vw); } dialog::backdrop { background: #0b1d2466; }
 .dialog-body { margin: 16px 0; display: grid; gap: 12px; } .dialog-body > .field { grid-column: auto; } dialog pre { max-height: 36vh; margin: 0; }
-.form-error { color: var(--bad); font-weight: 600; } .form-error:not(:empty) { margin-bottom: 12px; }
+.form-error { color: var(--bad); font-weight: 600; } .form-error:not(:empty) { margin-bottom: 12px; }.hint { margin-bottom: 10px; }
+.patch summary { cursor: pointer; } .patch pre { margin: 8px 0; max-height: 50vh; overflow: auto; }
+
 table { width: 100%; border-collapse: collapse; background: var(--panel); border: 1px solid var(--line); }
 th, td { text-align: left; vertical-align: top; padding: 10px 14px; border-bottom: 1px solid var(--line); } th { font-weight: 600; }
 #toast { position: fixed; bottom: 22px; left: 50%; translate: -50% 0; padding: 10px 18px; border-radius: 9px; background: var(--ink); color: var(--bg); visibility: hidden; max-width: 80vw; z-index: 5; }

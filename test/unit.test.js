@@ -8,8 +8,13 @@ import * as m from '../src/core/model.js';
 import { DE, plural, setLanguage, tr, trMessage } from '../src/ui/i18n.js';
 import { ClaudeRunner, parseResult } from '../src/core/claude.js';
 import { markdown } from '../src/ui/markdown.js';
+import * as git from '../src/core/git.js';
+import { parseStatus } from '../src/core/git.js';
+import { githubCommit, githubCommits, githubRepo, githubRepos } from '../src/core/github.js';
+import { gitSandbox } from './git-sandbox.js';
 import { networkPlan } from '../src/core/network.js';
 import * as time from '../src/core/time.js';
+import { dayLayout, hourRange, overlaps } from '../src/core/timetable.js';
 import { chartRange } from '../src/ui/gantt.js';
 import { Store } from '../src/core/store.js';
 import { parseTranscript, readSession } from '../src/core/transcript.js';
@@ -153,12 +158,38 @@ test('store: save, reload, protect a damaged file, restore', async (t) => {
 });
 
 test('every interface text has a German translation with the same placeholders', async () => {
-  for (const name of ['app', 'html', 'gantt', 'network']) {
+  for (const name of ['app', 'html', 'gantt', 'network', 'github', 'timetable']) {
     const code = await fs.readFile(new URL(`../src/ui/${name}.js`, import.meta.url), 'utf8');
     for (const [, a, b] of code.matchAll(/\btr\((?:'([^']+)'|"([^"]+)")/g)) assert.ok(Object.hasOwn(DE, a ?? b), `Missing: ${a ?? b}`);
   }
   const slots = (s) => (s.match(/\{\w+\}/g) || []).sort().join();
   for (const [en, de] of Object.entries(DE)) assert.equal(slots(de), slots(en), en);
+});
+
+const lesson = (id, over = {}) => ({ id, title: id, moduleId: null, day: 1, start: '08:00', end: '09:30', color: 'blue', ...over });
+
+test('timetable: overlapping classes share the width, touching ones do not', () => {
+  const list = [lesson('a'), lesson('b', { start: '09:00', end: '10:00' }), lesson('c', { start: '09:30', end: '10:30' }), lesson('d', { start: '10:30', end: '11:00' }), lesson('e', { day: 2 })];
+  assert.deepEqual(dayLayout(list, 1).map((x) => [x.lesson.id, x.lane, x.lanes]), [['a', 0, 2], ['b', 1, 2], ['c', 0, 2], ['d', 0, 1]]);
+  assert.deepEqual(overlaps(list).map((p) => p.map((l) => l.id)), [['a', 'b'], ['b', 'c']]);
+  assert.deepEqual([hourRange([]), hourRange([lesson('x', { start: '07:15', end: '20:05' })])], [{ first: 8, last: 16 }, { first: 7, last: 21 }]);
+});
+
+test('timetable: entries are checked, older files load, and deleting a module keeps its classes', () => {
+  const { lessons, showWeekend, ...old } = sample();
+  const loaded = m.validate(structuredClone(old));
+  assert.deepEqual([loaded.lessons, loaded.showWeekend], [[], false]);
+  const bad = (over, message) => assert.throws(() => m.validate({ ...sample(), lessons: [lesson('l', over)] }), message);
+  bad({ title: '' }, /title or choose a module/);
+  bad({ moduleId: 'gone' }, /does not exist/);
+  bad({ start: '' }, /start and an end/);
+  bad({ end: '24:00' }, /start and an end/);
+  bad({ end: '08:00' }, /after the start/);
+  bad({ day: 8 }, /weekday/);
+  bad({ color: 'x' }, /color/);
+  const s = m.validate({ ...sample(), lessons: [lesson('l', { title: '', moduleId: 'm1' }), lesson('own', { moduleId: 'm1' })] });
+  assert.deepEqual(m.validate(m.removeItem(s, 'modules', 'm1')).lessons.map((l) => [l.title, l.moduleId]), [['Algebra', null], ['own', null]]);
+  assert.deepEqual(m.removeItem(s, 'lessons', 'l').lessons.map((l) => l.id), ['own']);
 });
 
 test('German messages, plurals and prompt headings', (t) => {
@@ -167,6 +198,7 @@ test('German messages, plurals and prompt headings', (t) => {
   assert.equal(trMessage('Not saved. Module name is required.'), 'Nicht gespeichert. „Modulname“ fehlt noch.');
   assert.equal(trMessage('something unknown'), 'something unknown');
   assert.equal(plural(2, 'agent'), '2 Agenten');
+  assert.deepEqual(Object.values(m.ASSIGNMENT_TYPES).map((s) => tr(s)), ['Abgabe', 'Projekt', 'Hardware', 'Betriebssysteme']);
   for (const s of [...Object.values(m.STATUS_LABEL), ...m.PROMPT_FIELDS.map((f) => f[1])]) assert.notEqual(tr(s), s);
   assert.equal(m.composePrompt({ lang: 'de', goal: 'Lernen' }), '## Ziel\nLernen');
 });
@@ -282,6 +314,7 @@ test('planned dates and time entries are checked; older files load unchanged', (
   bad((s) => { s.steps[0].plannedEnd = '2026-02-30'; }, /invalid planned date/);
   bad((s) => { s.assignments[0].plannedStart = '2026-05-04'; }, /needs a deadline/);
   bad((s) => { s.assignments[0].memory = 5; }, /invalid memory log/);
+  bad((s) => { s.assignments[0].hardwareNotes = 5; }, /invalid note/);
   bad((s) => { s.timeEntries = [entry('t', { seconds: 0 })]; }, /invalid duration/);
   bad((s) => { s.timeEntries = [entry('t', { assignmentId: 'gone' })]; }, /does not exist/);
   const { timeEntries, timer, ...old } = sample();
@@ -334,4 +367,144 @@ test('network links: circles and foreign tasks are refused, deleting a task remo
   assert.throws(() => m.validate(s(task('A', 0))), /at least 1/);
   const next = m.validate(m.removeItem(s(task('A', 1), task('B', 1, ['A'])), 'steps', 'A'));
   assert.deepEqual(next.steps[0].predecessors, []);
+});
+
+test('git status output: branch, kinds of change, odd file names', () => {
+  const s = parseStatus(['# branch.oid abc', '# branch.head main', '# branch.upstream origin/main', '# branch.ab +2 -1',
+    '1 .M N... 100644 100644 100644 a b my file.txt', '1 A. N... 0 1 1 a b new.txt', '1 .D N... 1 1 0 a b gone.txt',
+    '2 R. N... 1 1 1 a b R100 to here.txt', 'from here.txt', 'u UU N... 1 1 1 1 a b c both.txt', '? ünï – code.md', ''].join('\0'));
+  assert.deepEqual([s.branch, s.upstream, s.ahead, s.behind, s.empty], ['main', 'origin/main', 2, 1, false]);
+  assert.deepEqual(s.files, [{ path: 'my file.txt', kind: 'changed' }, { path: 'new.txt', kind: 'new' }, { path: 'gone.txt', kind: 'deleted' },
+    { path: 'to here.txt', kind: 'renamed', from: 'from here.txt' }, { path: 'both.txt', kind: 'conflict' }, { path: 'ünï – code.md', kind: 'new' }]);
+});
+
+test('only github.com addresses count as GitHub, and links are checked', () => {
+  for (const u of ['https://github.com/me/My.Repo.git', 'https://me@github.com/me/My.Repo', 'git@github.com:me/My.Repo.git', 'ssh://git@github.com/me/My.Repo.git']) assert.equal(git.repoOf(u), 'me/My.Repo');
+  for (const u of ['', 'https://github.com.evil.com/me/x', 'https://example.com/github.com/me/x', 'https://github.com/me', 'C:/me/x']) assert.equal(git.repoOf(u), null);
+  for (const r of ['me/..', '../x', 'me/x/y', '-u/x', 'me/x?y', '', null]) assert.equal(m.isRepo(r), false, String(r));
+  const s = sample();
+  Object.assign(s.assignments[0], { repo: 'me/Demo', repoFolder: 'C:\\work\\Demo' });
+  assert.equal(m.validate(s).assignments[0].repo, 'me/Demo');
+  s.assignments[0].repo = 'https://github.com/me/Demo';
+  assert.throws(() => m.validate(s), /invalid GitHub link/);
+});
+
+test('git: copy, commit chosen files, upload what was confirmed, get changes, never merge or force', async (t) => {
+  const dir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'planner-git-')));
+  const box = await gitSandbox(dir);
+  t.after(async () => { box.restore(); await fs.rm(dir, { recursive: true, force: true, maxRetries: 5 }); });
+  const folder = await git.gitClone({ repo: 'me/Demo', parent: dir });
+  assert.equal(folder, path.join(dir, 'Demo'));
+  await assert.rejects(git.gitClone({ repo: 'me/Demo', parent: dir }), /already exists/);
+  const write = (f, text) => fs.writeFile(path.join(folder, f), text);
+  const state = () => git.gitStatus(folder);
+  const push = (s) => git.gitPush({ folder, repo: s.repo, branch: s.branch, head: s.head });
+  let s = await state();
+  assert.deepEqual([s.repo, s.branch, s.upstream, s.ahead, s.files.length], ['me/Demo', 'main', 'origin/main', 0, 0]);
+
+  await write('a [1].txt', 'a'); await write('*.txt', 'x').catch(() => {}); await write('private.txt', 'p'); await write('README.md', '# Changed\n');
+  await assert.rejects(git.gitCommit({ folder, message: ' ', files: ['README.md'] }), /Describe/);
+  await assert.rejects(git.gitCommit({ folder, message: 'x', files: [] }), /at least one/);
+  await assert.rejects(git.gitCommit({ folder, message: 'x', files: ['README.md', '../other/README.md'] }), /in the meantime/);
+  await git.gitCommit({ folder, message: '-m "Ä" $(whoami)', files: ['a [1].txt', 'README.md'] });
+  s = await state();
+  assert.equal(s.waiting[0].title, '-m "Ä" $(whoami)');
+  assert.ok(s.files.some((f) => f.path === 'private.txt'), 'a file that was not chosen stays uncommitted');
+  assert.equal(box.run(folder, 'show', '--name-only', '--format=', 'HEAD').includes('private'), false);
+
+  box.run(folder, 'mv', 'a [1].txt', 'b.txt'); await write('c.txt', 'c');
+  assert.equal((await state()).files.find((f) => f.path === 'b.txt').from, 'a [1].txt');
+  await assert.rejects(push(s = { ...s, head: '0'.repeat(40) }), /in the meantime/);
+  await git.gitCommit({ folder, message: 'Rename', files: ['b.txt'] });
+  assert.deepEqual((await state()).files.map((f) => f.path).filter((f) => /^[abc]/.test(f)), ['c.txt']);
+  await push(await state());
+  s = await state();
+  assert.deepEqual([s.ahead, box.run(box.demo, 'rev-parse', 'main')], [0, s.head]);
+
+  box.run(box.other, 'pull', '-q'); await box.elsewhere('new.txt', 'n');
+  await git.gitFetch(folder);
+  assert.equal((await state()).behind, 1);
+  await git.gitPull(folder);
+  assert.equal(await fs.readFile(path.join(folder, 'new.txt'), 'utf8'), 'n');
+
+  await box.elsewhere('theirs.txt', 't');
+  await git.gitCommit({ folder, message: 'Mine', files: ['c.txt'] });
+  s = await state();
+  const remote = box.run(box.demo, 'rev-parse', 'main');
+  await assert.rejects(push(s), /not on this PC yet/);
+  await assert.rejects(git.gitPull(folder), /both have new commits/);
+  assert.deepEqual([(await state()).head, box.run(box.demo, 'rev-parse', 'main')], [s.head, remote], 'nothing changed on either side');
+
+  box.run(folder, 'switch', '-q', '-c', 'idea');
+  s = await state();
+  assert.deepEqual([s.upstream, s.ahead], [null, 1]);
+  await push(s);
+  assert.equal((await state()).upstream, 'origin/idea');
+
+  await fs.mkdir(path.join(folder, 'inner')); await fs.mkdir(path.join(dir, 'plain'));
+  await assert.rejects(git.gitStatus(path.join(folder, 'inner')), /main folder/);
+  await assert.rejects(git.gitStatus(path.join(dir, 'plain')), /not a Git project/);
+  const fresh = path.join(dir, 'fresh');
+  box.run(dir, 'init', '-q', fresh);
+  await fs.writeFile(path.join(fresh, 'first.txt'), '1');
+  assert.deepEqual([(await git.gitStatus(fresh)).empty, (await git.gitStatus(fresh)).repo], [true, null]);
+  await git.gitCommit({ folder: fresh, message: 'First', files: ['first.txt'] });
+  assert.equal((await git.gitStatus(fresh)).recent[0].title, 'First');
+});
+
+test('GitHub: a commit shows its files and the README of that time, and older commits come in pages', async (t) => {
+  const dir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'planner-log-')));
+  const box = await gitSandbox(dir);
+  const real = globalThis.fetch;
+  t.after(async () => { globalThis.fetch = real; box.restore(); await fs.rm(dir, { recursive: true, force: true, maxRetries: 5 }); });
+  const sha = (n) => String(n).padStart(40, 'a');
+  const commit = (n) => ({ sha: sha(n), commit: { message: `Change ${n}\n\nWhy`, author: { name: 'Me', date: '2026-05-01T10:00:00Z' } } });
+  const asked = [];
+  globalThis.fetch = async (url) => {
+    const u = new URL(url);
+    asked.push(u.pathname + u.search);
+    if (u.pathname.endsWith('/commits')) return Response.json(Array.from({ length: u.searchParams.get('page') === '1' ? 20 : 2 }, (_, i) => commit(i)));
+    if (u.pathname.endsWith(`/commits/${sha(1)}`)) return Response.json({ ...commit(1), parents: [{ sha: sha(0) }], stats: { additions: 3, deletions: 1 }, files: [
+      { filename: 'new.js', status: 'added', additions: 2, deletions: 0, patch: '@@ +1 @@' }, { filename: 'b.js', previous_filename: 'a.js', status: 'renamed', additions: 1, deletions: 1 }, { filename: 'old.js', status: 'removed', additions: 0, deletions: 0 }] });
+    if (u.pathname.endsWith('/readme')) return new Response('# Old');
+    if (u.pathname.includes('/git/trees/')) return Response.json({ tree: [{ path: 'src', type: 'tree' }, { path: 'src/b.js', type: 'blob' }], truncated: false });
+    return new Response('{}', { status: 422 });
+  };
+  const first = await githubCommits({ repo: 'me/r1', page: 1 });
+  const second = await githubCommits({ repo: 'me/r1', page: 2 });
+  assert.deepEqual([first.commits.length, first.more, second.commits.length, second.more], [20, true, 2, false]);
+  const c = await githubCommit({ repo: 'me/r1', id: sha(1) });
+  assert.deepEqual([c.title, c.message, c.parent, c.readme, c.files, c.additions, c.deletions], ['Change 1', 'Why', sha(0), '# Old', ['src/b.js'], 3, 1]);
+  assert.deepEqual(c.changed.map((f) => [f.path, f.kind, f.from]), [['new.js', 'new', ''], ['b.js', 'renamed', 'a.js'], ['old.js', 'deleted', '']]);
+  assert.ok(asked.includes(`/repos/me/r1/readme?ref=${sha(1)}`), 'the README is read from that commit, not the current state');
+  await assert.rejects(githubCommit({ repo: 'me/r1', id: sha(9) }), /does not show this commit/);
+  await assert.rejects(githubCommit({ repo: 'me/r1', id: '../../user' }), /valid commit/);
+});
+
+test('GitHub: lists all pages, survives empty repositories, explains errors and keeps the sign-in out', async (t) => {
+  const dir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'planner-hub-')));
+  const box = await gitSandbox(dir);
+  const real = globalThis.fetch;
+  t.after(async () => { globalThis.fetch = real; box.restore(); await fs.rm(dir, { recursive: true, force: true, maxRetries: 5 }); });
+  const repo = (i) => ({ full_name: `me/r${i}`, private: i === 1, description: null, language: null, default_branch: 'main', archived: false, pushed_at: '2026-05-01T10:00:00Z', open_issues_count: 2 });
+  const asked = [];
+  let answer = (u) => {
+    if (u.pathname === '/user') return Response.json({ login: 'me' });
+    if (u.pathname === '/user/repos') return Response.json(Array.from({ length: u.searchParams.get('page') === '1' ? 100 : 3 }, (_, i) => repo(i)));
+    if (u.pathname === '/repos/me/r1') return Response.json(repo(1));
+    return new Response('{}', { status: u.pathname.endsWith('/commits') ? 409 : 404 });
+  };
+  globalThis.fetch = async (url, options) => { asked.push([url, options.method, options.headers.Authorization]); return answer(new URL(url)); };
+  const all = await githubRepos();
+  assert.deepEqual([all.login, all.repos.length, all.more], ['me', 103, false]);
+  const one = await githubRepo('me/r1');
+  assert.deepEqual([one.private, one.commits, one.files, one.readme, one.openIssues], [true, [], [], '', 2]);
+  assert.ok(!JSON.stringify([all, one]).includes('made-up'));
+  assert.ok(asked.every(([url, method, auth]) => url.startsWith('https://api.github.com/') && !method && auth === 'Bearer made-up'), 'only reads');
+  await assert.rejects(githubRepo('me/../../user'), /valid repository name/);
+  for (const [status, text] of [[401, /did not accept/], [404, /does not show/], [429, /no more requests/], [500, /error 500/]]) { answer = () => new Response('{}', { status }); await assert.rejects(githubRepo('me/r1'), text); }
+  answer = () => { throw new TypeError('fetch failed'); };
+  await assert.rejects(githubRepos(), /could not be reached/);
+  await fs.writeFile(path.join(dir, 'gitconfig'), '');
+  await assert.rejects(githubRepos(), /not signed in/);
 });

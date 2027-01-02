@@ -3,16 +3,18 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { ClaudeRunner, claudeStatus } from './core/claude.js';
+import { ClaudeRunner, checkFolder, claudeStatus } from './core/claude.js';
+import { gitClone, gitCommit, gitFetch, gitPull, gitPush, gitStatus } from './core/git.js';
+import { githubCommit, githubCommits, githubIsPrivate, githubRepo, githubRepos } from './core/github.js';
 import { Store } from './core/store.js';
-import { validate } from './core/model.js';
+import { isRepo, validate } from './core/model.js';
 import { listSessions, readSession } from './core/transcript.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const page = path.join(here, 'ui', 'index.html');
 const dataDir = process.env.STUDY_PLANNER_DATA || path.join(os.homedir(), 'StudyPlanner');
 const sessionsDir = process.env.STUDY_PLANNER_SESSIONS || path.join(os.homedir(), '.claude', 'projects');
-// The only web address this app can open, and only from the handoff dialog.
+// The app can only open this address, from the handoff dialog, and repository pages on github.com.
 const CLAUDE_CODE_WEB = 'https://claude.ai/code';
 
 app.setPath('userData', path.join(dataDir, 'app-cache'));
@@ -59,6 +61,26 @@ const actions = {
   startRun: (job) => runner.start(job),
   waitRun: (id) => runner.wait(id),
   cancelRun: () => runner.cancel(),
+  githubRepos: () => githubRepos(),
+  githubRepo: (repo) => githubRepo(repo),
+  githubCommits: (which) => githubCommits(which),
+  githubCommit: (which) => githubCommit(which),
+  githubIsPrivate: (repo) => githubIsPrivate(repo),
+  async openOnGithub(repo) {
+    if (!isRepo(repo)) throw new Error('This is not a valid repository name.');
+    await shell.openExternal(`https://github.com/${repo}`);
+  },
+  gitStatus: (folder) => gitStatus(folder),
+  gitFetch: (folder) => gitFetch(folder),
+  gitPull: (folder) => gitPull(folder),
+  /** These three are only called after the user confirmed them in a dialog. */
+  gitCommit: (job) => gitCommit(job),
+  gitPush: (job) => gitPush(job),
+  gitClone: (job) => gitClone(job),
+  async openFolder(folder) {
+    const problem = await shell.openPath(await checkFolder(folder));
+    if (problem) throw new Error(problem);
+  },
   /** Copies the confirmed text and optionally opens Claude Code on the web. It never sends anything. */
   async handoff({ text, openClaude }) {
     if (typeof text !== 'string' || !text.trim()) throw new Error('The prompt is empty.');

@@ -28,7 +28,7 @@ function start(file, args, options) {
   return spawn(script ? 'node' : file, script ? [file, ...args] : args, { ...options, env, shell: false, windowsHide: true });
 }
 
-function collect(child) {
+export function collect(child) {
   return new Promise((resolve) => {
     let out = '', err = '';
     child.stdout.setEncoding('utf8').on('data', (d) => { out += d; });
@@ -51,7 +51,7 @@ export async function claudeStatus() {
   return { installed: true, loggedIn: code === 0, method, file };
 }
 
-function stopTree(child) {
+export function stopTree(child) {
   if (!child.pid || child.exitCode !== null) return;
   if (process.platform === 'win32') spawnSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true });
   else child.kill('SIGTERM');
@@ -81,7 +81,7 @@ export function parseResult({ code, out, err }) {
   };
 }
 
-async function checkFolder(folder) {
+export async function checkFolder(folder) {
   if (typeof folder !== 'string' || !path.isAbsolute(folder)) throw new Error('Choose a project folder first.');
   const full = path.resolve(folder);
   if (!await fs.stat(full).then((s) => s.isDirectory(), () => false)) throw new Error('That project folder does not exist.');
