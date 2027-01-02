@@ -10,10 +10,11 @@ import { ClaudeRunner, parseResult } from '../src/core/claude.js';
 import { markdown } from '../src/ui/markdown.js';
 import * as git from '../src/core/git.js';
 import { parseStatus } from '../src/core/git.js';
-import { githubRepo, githubRepos } from '../src/core/github.js';
+import { githubCommit, githubCommits, githubRepo, githubRepos } from '../src/core/github.js';
 import { gitSandbox } from './git-sandbox.js';
 import { networkPlan } from '../src/core/network.js';
 import * as time from '../src/core/time.js';
+import { dayLayout, hourRange, overlaps } from '../src/core/timetable.js';
 import { chartRange } from '../src/ui/gantt.js';
 import { Store } from '../src/core/store.js';
 import { parseTranscript, readSession } from '../src/core/transcript.js';
@@ -157,12 +158,38 @@ test('store: save, reload, protect a damaged file, restore', async (t) => {
 });
 
 test('every interface text has a German translation with the same placeholders', async () => {
-  for (const name of ['app', 'html', 'gantt', 'network', 'github']) {
+  for (const name of ['app', 'html', 'gantt', 'network', 'github', 'timetable']) {
     const code = await fs.readFile(new URL(`../src/ui/${name}.js`, import.meta.url), 'utf8');
     for (const [, a, b] of code.matchAll(/\btr\((?:'([^']+)'|"([^"]+)")/g)) assert.ok(Object.hasOwn(DE, a ?? b), `Missing: ${a ?? b}`);
   }
   const slots = (s) => (s.match(/\{\w+\}/g) || []).sort().join();
   for (const [en, de] of Object.entries(DE)) assert.equal(slots(de), slots(en), en);
+});
+
+const lesson = (id, over = {}) => ({ id, title: id, moduleId: null, day: 1, start: '08:00', end: '09:30', color: 'blue', ...over });
+
+test('timetable: overlapping classes share the width, touching ones do not', () => {
+  const list = [lesson('a'), lesson('b', { start: '09:00', end: '10:00' }), lesson('c', { start: '09:30', end: '10:30' }), lesson('d', { start: '10:30', end: '11:00' }), lesson('e', { day: 2 })];
+  assert.deepEqual(dayLayout(list, 1).map((x) => [x.lesson.id, x.lane, x.lanes]), [['a', 0, 2], ['b', 1, 2], ['c', 0, 2], ['d', 0, 1]]);
+  assert.deepEqual(overlaps(list).map((p) => p.map((l) => l.id)), [['a', 'b'], ['b', 'c']]);
+  assert.deepEqual([hourRange([]), hourRange([lesson('x', { start: '07:15', end: '20:05' })])], [{ first: 8, last: 16 }, { first: 7, last: 21 }]);
+});
+
+test('timetable: entries are checked, older files load, and deleting a module keeps its classes', () => {
+  const { lessons, showWeekend, ...old } = sample();
+  const loaded = m.validate(structuredClone(old));
+  assert.deepEqual([loaded.lessons, loaded.showWeekend], [[], false]);
+  const bad = (over, message) => assert.throws(() => m.validate({ ...sample(), lessons: [lesson('l', over)] }), message);
+  bad({ title: '' }, /title or choose a module/);
+  bad({ moduleId: 'gone' }, /does not exist/);
+  bad({ start: '' }, /start and an end/);
+  bad({ end: '24:00' }, /start and an end/);
+  bad({ end: '08:00' }, /after the start/);
+  bad({ day: 8 }, /weekday/);
+  bad({ color: 'x' }, /color/);
+  const s = m.validate({ ...sample(), lessons: [lesson('l', { title: '', moduleId: 'm1' }), lesson('own', { moduleId: 'm1' })] });
+  assert.deepEqual(m.validate(m.removeItem(s, 'modules', 'm1')).lessons.map((l) => [l.title, l.moduleId]), [['Algebra', null], ['own', null]]);
+  assert.deepEqual(m.removeItem(s, 'lessons', 'l').lessons.map((l) => l.id), ['own']);
 });
 
 test('German messages, plurals and prompt headings', (t) => {
@@ -171,6 +198,7 @@ test('German messages, plurals and prompt headings', (t) => {
   assert.equal(trMessage('Not saved. Module name is required.'), 'Nicht gespeichert. „Modulname“ fehlt noch.');
   assert.equal(trMessage('something unknown'), 'something unknown');
   assert.equal(plural(2, 'agent'), '2 Agenten');
+  assert.deepEqual(Object.values(m.ASSIGNMENT_TYPES).map((s) => tr(s)), ['Abgabe', 'Projekt', 'Hardware', 'Betriebssysteme']);
   for (const s of [...Object.values(m.STATUS_LABEL), ...m.PROMPT_FIELDS.map((f) => f[1])]) assert.notEqual(tr(s), s);
   assert.equal(m.composePrompt({ lang: 'de', goal: 'Lernen' }), '## Ziel\nLernen');
 });
@@ -286,6 +314,7 @@ test('planned dates and time entries are checked; older files load unchanged', (
   bad((s) => { s.steps[0].plannedEnd = '2026-02-30'; }, /invalid planned date/);
   bad((s) => { s.assignments[0].plannedStart = '2026-05-04'; }, /needs a deadline/);
   bad((s) => { s.assignments[0].memory = 5; }, /invalid memory log/);
+  bad((s) => { s.assignments[0].hardwareNotes = 5; }, /invalid note/);
   bad((s) => { s.timeEntries = [entry('t', { seconds: 0 })]; }, /invalid duration/);
   bad((s) => { s.timeEntries = [entry('t', { assignmentId: 'gone' })]; }, /does not exist/);
   const { timeEntries, timer, ...old } = sample();
@@ -421,6 +450,35 @@ test('git: copy, commit chosen files, upload what was confirmed, get changes, ne
   assert.deepEqual([(await git.gitStatus(fresh)).empty, (await git.gitStatus(fresh)).repo], [true, null]);
   await git.gitCommit({ folder: fresh, message: 'First', files: ['first.txt'] });
   assert.equal((await git.gitStatus(fresh)).recent[0].title, 'First');
+});
+
+test('GitHub: a commit shows its files and the README of that time, and older commits come in pages', async (t) => {
+  const dir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'planner-log-')));
+  const box = await gitSandbox(dir);
+  const real = globalThis.fetch;
+  t.after(async () => { globalThis.fetch = real; box.restore(); await fs.rm(dir, { recursive: true, force: true, maxRetries: 5 }); });
+  const sha = (n) => String(n).padStart(40, 'a');
+  const commit = (n) => ({ sha: sha(n), commit: { message: `Change ${n}\n\nWhy`, author: { name: 'Me', date: '2026-05-01T10:00:00Z' } } });
+  const asked = [];
+  globalThis.fetch = async (url) => {
+    const u = new URL(url);
+    asked.push(u.pathname + u.search);
+    if (u.pathname.endsWith('/commits')) return Response.json(Array.from({ length: u.searchParams.get('page') === '1' ? 20 : 2 }, (_, i) => commit(i)));
+    if (u.pathname.endsWith(`/commits/${sha(1)}`)) return Response.json({ ...commit(1), parents: [{ sha: sha(0) }], stats: { additions: 3, deletions: 1 }, files: [
+      { filename: 'new.js', status: 'added', additions: 2, deletions: 0, patch: '@@ +1 @@' }, { filename: 'b.js', previous_filename: 'a.js', status: 'renamed', additions: 1, deletions: 1 }, { filename: 'old.js', status: 'removed', additions: 0, deletions: 0 }] });
+    if (u.pathname.endsWith('/readme')) return new Response('# Old');
+    if (u.pathname.includes('/git/trees/')) return Response.json({ tree: [{ path: 'src', type: 'tree' }, { path: 'src/b.js', type: 'blob' }], truncated: false });
+    return new Response('{}', { status: 422 });
+  };
+  const first = await githubCommits({ repo: 'me/r1', page: 1 });
+  const second = await githubCommits({ repo: 'me/r1', page: 2 });
+  assert.deepEqual([first.commits.length, first.more, second.commits.length, second.more], [20, true, 2, false]);
+  const c = await githubCommit({ repo: 'me/r1', id: sha(1) });
+  assert.deepEqual([c.title, c.message, c.parent, c.readme, c.files, c.additions, c.deletions], ['Change 1', 'Why', sha(0), '# Old', ['src/b.js'], 3, 1]);
+  assert.deepEqual(c.changed.map((f) => [f.path, f.kind, f.from]), [['new.js', 'new', ''], ['b.js', 'renamed', 'a.js'], ['old.js', 'deleted', '']]);
+  assert.ok(asked.includes(`/repos/me/r1/readme?ref=${sha(1)}`), 'the README is read from that commit, not the current state');
+  await assert.rejects(githubCommit({ repo: 'me/r1', id: sha(9) }), /does not show this commit/);
+  await assert.rejects(githubCommit({ repo: 'me/r1', id: '../../user' }), /valid commit/);
 });
 
 test('GitHub: lists all pages, survives empty repositories, explains errors and keeps the sign-in out', async (t) => {

@@ -10,10 +10,12 @@ If the `node_modules` folder is missing, the first start downloads Electron, whi
 ## What it does
 
 - **Overview:** assignments and projects with the nearest deadline first (overdue, then upcoming, undated, completed), and modules in alphabetical order.
-- **Module → Assignment/Project → Agent:** a page for each level. Masters, sub-agents and single agents are counted individually.
+- **Module → Assignment/Project → Agent:** a page for each level. An assignment can be of type Assignment, Project, Hardware or Operating systems. Masters, sub-agents and single agents are counted individually.
 - **Work log:** tasks with status, result and changed files. *Revisions* (existing work changed) and *additions* (new work) are counted separately, and one task can have both.
+- **Timetable:** classes with weekday, free start and end time, module, room, teacher and color. The same week repeats. Overlaps are only reported, and the weekend can be shown or hidden.
 - **Schedule:** a Gantt chart with module → assignment/project → task, see below.
 - **Time tracking:** a timer and manual entries, summed per task, assignment and module.
+- **Hardware and operating system:** two free notes per assignment for what a project needs, right below its key facts.
 - **Memory log:** a free text per assignment, below the work log. Paste a note there and replace it whenever you like. The app only stores and shows it.
 - **GitHub and Git:** see your repositories, link one to an assignment, and commit, upload and get changes from there, see below.
 - **Prompt builder:** write, save and link prompts, with a live view of the exact text.
@@ -56,7 +58,8 @@ Git must be installed and signed in to GitHub. If it is not signed in yet, run t
 git credential-manager github login
 ```
 
-- **GitHub page:** lists the repositories your account can open, private ones included. A repository page shows its latest commits, the files at the top level and the README. This only reads from GitHub.
+- **GitHub page:** lists the repositories your account can open, private ones included. A repository page shows its commits (older ones on request), the files at the top level and the README. This only reads from GitHub.
+- **Commit page:** open any commit to see which files it changed and how, all files at that time, and the README at that time.
 - **Linking:** link a repository on its page or on an assignment. Then copy it to this PC, or choose the folder if you already have it. A Git folder without GitHub works too, but can only commit.
 - **Commit** saves the files you tick on this PC. **Upload** first shows the target, whether it is public, and the commits, and starts after you confirm.
 - **Get changes** takes over new commits from GitHub. If your PC and GitHub both have new commits, the app stops and changes nothing. Combine them in a Git program.

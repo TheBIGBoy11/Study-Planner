@@ -1,12 +1,14 @@
 import {
-  AGENT_KINDS, PROMPT_FIELDS, STATUSES, STATUS_LABEL, attachSession, changeCounts, composePrompt, deadlineDate, detachSession,
+  AGENT_KINDS, ASSIGNMENT_TYPES, NEED_NOTES, PROMPT_FIELDS, STATUSES, STATUS_LABEL, attachSession, changeCounts, composePrompt, deadlineDate, detachSession,
   dueInfo, emptyState, focusStep, removeItem, sameRepo, sortAssignments, sortModules, tokenTotals, validate,
 } from '../core/model.js';
 import {
   collisions, dayNumber, dayString, elapsedSeconds, entriesOfAssignment, entriesOfModule, entriesOfStep, formatDuration, isDay, isoWeek, localDay, startTimer, stopTimer,
 } from '../core/time.js';
 import { SCALE, chartRange, dayText, ganttView, timeText, weekText } from './gantt.js';
-import { commitList, fileLabel, gitPanel, repoRows, repoSection, repoView, reposView } from './github.js';
+import { LESSON_COLORS } from '../core/timetable.js';
+import { placeTimetable, timetableView, weekday } from './timetable.js';
+import { commitList, commitView, fileLabel, gitPanel, repoRows, repoSection, repoView, reposView } from './github.js';
 import { networkView } from './network.js';
 import { language, locale, plural, setLanguage, tr, trMessage } from './i18n.js';
 import { markdown } from './markdown.js';
@@ -28,6 +30,7 @@ const collapsed = new Set(remembered('collapsed', []));
 let hub = {}; // the repository list: data or error, kept until refreshed
 let repoFilter = '';
 const repoInfo = new Map(); // per repository: data or error
+const commitInfo = new Map(); // per "repository@commit": data or error. A commit never changes, so it is kept
 const gitInfo = new Map(); // per folder: status or error
 const gitBusy = new Map(); // per folder: what is being done right now
 let chartPlace = null; // the day at the left edge of the chart and its vertical position; null centres today
@@ -116,7 +119,7 @@ function assignmentRow(a, showModule = true) {
     a.status === 'completed' && `${tr('Actual')}: ${timeText(entriesOfAssignment(state, a.id))}`].filter(Boolean).join(', ');
   return html`<div class="row assignment">
     <div class="due ${due.level}"><b>${trMessage(due.label)}</b><span class="sub">${deadlineText(a)}</span></div>
-    <div>${go('assignment', a.id, a.title, 'link name')}<span class="sub">${showModule ? get('modules', a.moduleId).name : a.type === 'project' ? tr('Project') : tr('Assignment')}</span></div>
+    <div>${go('assignment', a.id, a.title, 'link name')}<span class="sub">${showModule ? get('modules', a.moduleId).name : tr(ASSIGNMENT_TYPES[a.type] || 'Assignment')}</span></div>
     <div class="focus">${focusText(stepsOf('assignmentId', a.id))}</div>
     <div>${status(a.status)}</div>
     <div class="extra"><span class="sub">${plural(agents.length, 'agent')}</span>${effort && html`<span class="sub">${effort}</span>`}${a.progress != null && html`<progress max="100" value="${a.progress}" aria-label="${tr('Progress')}"></progress>`}</div>
@@ -186,6 +189,8 @@ const views = {
       })}</div></section>`;
   },
 
+  timetable: () => timetableView(state, { act, empty }),
+
   schedule() {
     const head = (buttons) => html`<div class="head"><h1>${tr('Schedule')}</h1><div class="actions">${buttons}</div></div>`;
     if (!state.modules.length) return html`${head()}<section>${empty(tr('Nothing to schedule yet'), tr('Add a module first. Its assignments and projects then appear here on a timeline.'), act('new-module', tr('Add module'), { cls: 'primary' }))}</section>`;
@@ -198,6 +203,7 @@ const views = {
 
   github: () => reposView(hub, repoFilter, { act, go, empty }),
   repo: (name) => repoView(name, repoInfo.get(name), sortAssignments(state.assignments.filter((a) => sameRepo(a.repo, name))), { act, go, crumbs, fact, empty }),
+  commit: (id) => commitView(id.split('@')[0], commitInfo.get(id), { act, go, crumbs, fact, empty }),
 
   module(id) {
     const m = get('modules', id);
@@ -221,7 +227,7 @@ const views = {
     return html`${crumbs(go('module', m.id, m.name), a.title)}
       <div class="head"><h1>${a.title}</h1><div class="actions">${statusSelect('assignments', a)}${a.status !== 'completed' && timerButton(id)}${act('delete', tr('Delete'), { id, arg: 'assignments' })}${act('edit-assignment', tr('Edit'), { id })}</div></div>
       ${a.notes && html`<p class="result">${a.notes}</p>`}
-      <dl class="facts">
+      <dl class="facts">${fact(tr('Type'), tr(ASSIGNMENT_TYPES[a.type] || 'Assignment'))}
         ${fact(tr('Deadline'), html`<span class="due ${due.level}"><b>${trMessage(due.label)}</b></span>`, deadlineText(a))}
         ${fact(tr('Task'), focusText(steps), '', true)}
         ${fact(tr('Progress'), a.progress != null ? `${a.progress}%` : nothing(), a.progress != null && tr('Entered by you'))}
@@ -232,6 +238,8 @@ const views = {
         ${a.status === 'completed' ? fact(tr('Completed'), dateTime(a.completedAt), tr('When you set the status')) : ''}
         ${fact(tr('Agents'), agentSummary(agents))}${countFacts(steps)}${tokenFact(agents)}
       </dl>
+      ${Object.entries(NEED_NOTES).map(([k, label]) => html`<section><div class="head"><h2>${tr(label)}</h2>${act('edit-need', a[k] ? tr('Edit note') : tr('Add note'), { id, arg: k })}</div>
+        ${a[k] ? html`<div class="list note">${markdown(a[k])}</div>` : empty(tr('Nothing noted yet'), k === 'osNotes' ? tr('Write down which operating system this needs, for example the version and settings.') : tr('Write down which hardware this needs, for example devices, memory or cables.'))}</section>`)}
       <section><div class="head"><h2>${tr('Agents')}</h2>${act('new-agent', tr('Add agent'), { id })}</div>${agents.length ? html`<div class="list">${agents.map(agentRow)}</div>` : empty(tr('No agents yet'), tr('Add a master and its sub-agents, or a single agent. Each one is counted individually.'))}</section>
       ${workSection(steps, id)}
       <section><div class="head"><h2>${tr('Memory log')}</h2>${act('edit-memory', a.memory ? tr('Edit text') : tr('Paste text'), { id })}</div>
@@ -355,7 +363,7 @@ function render(moved = false) {
   renderTimer();
   if (broken) { nav.innerHTML = '<strong>Study Planner</strong>'; main.innerHTML = recoveryView(); return; }
   const item = (view, id, ic, label, cls = '') => html`<button class="${cls}" data-act="go" data-view="${view}" data-id="${id}" ${route.view === view && (route.id || '') === id ? html`aria-current="page"` : ''}>${icon(ic)}<span>${label}</span></button>`;
-  nav.innerHTML = html`<strong>Study Planner</strong>${item('overview', '', 'home', tr('Overview'))}${item('schedule', '', 'schedule', tr('Schedule'))}${item('prompts', '', 'prompt', tr('Prompts'))}${item('github', '', 'branch', 'GitHub')}
+  nav.innerHTML = html`<strong>Study Planner</strong>${item('overview', '', 'home', tr('Overview'))}${item('schedule', '', 'schedule', tr('Schedule'))}${item('timetable', '', 'timetable', tr('Timetable'))}${item('prompts', '', 'prompt', tr('Prompts'))}${item('github', '', 'branch', 'GitHub')}
     <h2>${tr('Modules')}</h2>${sortModules(state.modules).map((m) => item('module', m.id, m.icon, m.name))}
     <button data-act="new-module">${icon('plus')}<span>${tr('Add module')}</span></button>${item('data', '', 'data', tr('Data and sources'), 'last')}`;
 
@@ -364,6 +372,7 @@ function render(moved = false) {
     : active?.dataset.change ? `[data-change="${active.dataset.change}"]` : null;
   main.innerHTML = views[route.view](route.id);
   placeChart();
+  placeTimetable(main);
   if (moved) loadRemote();
   if (moved) { main.scrollTop = 0; main.focus(); } else if (selector) main.querySelector(selector)?.focus();
 }
@@ -514,7 +523,7 @@ async function editAssignment(id, moduleId) {
     fields: [
       { name: 'title', label: tr('Title'), required: true },
       { name: 'moduleId', label: tr('Module'), type: 'select', half: true, options: sortModules(state.modules).map((m) => [m.id, m.name]) },
-      { name: 'type', label: tr('Type'), type: 'select', half: true, options: [['assignment', tr('Assignment')], ['project', tr('Project')]] },
+      { name: 'type', label: tr('Type'), type: 'select', half: true, options: Object.entries(ASSIGNMENT_TYPES).map(([k, l]) => [k, tr(l)]) },
       { name: 'plannedStart', label: tr('Planned start (optional)'), type: 'date', hint: tr('With a deadline, this becomes a bar in the schedule. Without it, only the deadline is shown.') },
       { name: 'deadline', label: tr('Deadline'), type: 'date', half: true },
       { name: 'deadlineTime', label: tr('Time (optional)'), type: 'time', half: true },
@@ -539,6 +548,30 @@ async function editAssignment(id, moduleId) {
   if (!done) return;
   if (old) render(); else await open('assignment', newId);
   announceDone('assignments', newId, old?.status);
+}
+
+async function editLesson(id, day) {
+  const old = get('lessons', id);
+  const done = await formDialog({
+    title: old ? tr('Edit class') : tr('Add class'), submit: old ? tr('Save') : tr('Add'), extra: old && tr('Delete'),
+    values: old ? { ...old, day: String(old.day) } : { day: day || '1', color: 'blue' },
+    fields: [
+      { name: 'moduleId', label: tr('Module (optional)'), type: 'select', options: [['', tr('None')], ...sortModules(state.modules).map((m) => [m.id, m.name])] },
+      { name: 'title', label: tr('Title'), hint: tr('Leave it empty to show the name of the module.') },
+      { name: 'day', label: tr('Weekday'), type: 'select', options: [1, 2, 3, 4, 5, 6, 7].map((d) => [String(d), weekday(d)]) },
+      { name: 'start', label: tr('Start'), type: 'time', half: true }, { name: 'end', label: tr('End'), type: 'time', half: true },
+      { name: 'room', label: tr('Room (optional)'), half: true }, { name: 'teacher', label: tr('Teacher (optional)'), half: true },
+      { name: 'color', label: tr('Color'), type: 'colors', options: Object.entries(LESSON_COLORS).map(([k, l]) => [k, tr(l)]) },
+      { name: 'note', label: tr('Notes'), type: 'textarea' },
+    ],
+    onSubmit: (v) => put('lessons', { id: id || crypto.randomUUID(), ...v, moduleId: v.moduleId || null, day: Number(v.day) }),
+  });
+  if (!done) return;
+  if (done === 'extra') {
+    if (!await confirmDialog(tr('Delete “{name}”?', { name: old.title || get('modules', old.moduleId).name }), tr('The class is removed from the timetable.'), tr('Delete'))) return;
+    await commit((s) => removeItem(s, 'lessons', id));
+  }
+  render();
 }
 
 async function editAgent(id, assignmentId) {
@@ -755,13 +788,14 @@ async function sendToClaude() {
 }
 
 /* ---------- GitHub and Git ---------- */
-const gitPart = (a) => gitPanel(a, gitInfo.get(a.repoFolder), gitBusy.get(a.repoFolder), { act, fact });
+const gitPart = (a) => gitPanel(a, gitInfo.get(a.repoFolder), gitBusy.get(a.repoFolder), { act, go, fact });
 const shows = (view, id = '') => !broken && route.view === view && (route.id || '') === id;
 
 /** Loads what the opened page needs. Lists from GitHub are kept, the state of a folder is always read again. */
 function loadRemote() {
   if (shows('github') && !hub.data && !hub.error) guard(loadRepos);
   if (route.view === 'repo' && !repoInfo.has(route.id)) guard(() => loadRepo(route.id));
+  if (route.view === 'commit' && !commitInfo.get(route.id)?.data) guard(() => loadCommit(route.id));
   if (route.view === 'assignment') guard(() => readGit(route.id));
 }
 async function loadRepos() {
@@ -776,6 +810,25 @@ async function loadRepo(name) {
   repoInfo.delete(name);
   if (shows('repo', name)) render();
   repoInfo.set(name, await call('githubRepo', name).then((data) => ({ data }), (e) => ({ error: e.message })));
+  if (shows('repo', name)) render();
+}
+async function loadCommit(key) {
+  const [repo, id] = key.split('@');
+  commitInfo.delete(key);
+  if (shows('commit', key)) render();
+  commitInfo.set(key, await call('githubCommit', { repo, id }).then((data) => ({ data }), (e) => ({ error: e.message })));
+  if (shows('commit', key)) render();
+}
+async function olderCommits(name) {
+  const { data } = repoInfo.get(name);
+  if (data.loading) return;
+  data.loading = true;
+  try {
+    const next = await call('githubCommits', { repo: name, page: data.page + 1 });
+    // A commit uploaded in the meantime moves the pages, so known ones are left out.
+    const known = new Set(data.commits.map((c) => c.sha));
+    Object.assign(data, { page: next.page, more: next.more, commits: [...data.commits, ...next.commits.filter((c) => !known.has(c.sha))] });
+  } finally { data.loading = false; }
   if (shows('repo', name)) render();
 }
 function paintGit(folder) {
@@ -960,6 +1013,16 @@ const actions = {
     });
     if (done) render();
   },
+  async 'edit-need'(id, key) {
+    const done = await formDialog({
+      title: tr(NEED_NOTES[key]), values: get('assignments', id),
+      fields: [{ name: key, label: tr('Notes'), type: 'textarea', rows: 10, hint: tr('An empty field removes the note.') }],
+      onSubmit: (v) => put('assignments', { id, ...v }),
+    });
+    if (done) render();
+  },
+  'new-lesson': (_, day) => editLesson(null, day), 'edit-lesson': (id) => editLesson(id),
+  async 'toggle-weekend'() { await commit((s) => ({ ...s, showWeekend: !s.showWeekend })); render(); },
   'new-time': (id) => editTime(null, id), 'edit-time': (id) => editTime(id),
   async 'delete-time'(id) {
     const e = get('timeEntries', id);
@@ -995,7 +1058,8 @@ const actions = {
     }[collection]();
     const lost = collection === 'modules' ? entriesOfModule(state, id) : collection === 'assignments' ? entriesOfAssignment(state, id) : [];
     const timed = state.timer && [state.timer.assignmentId, get('assignments', state.timer.assignmentId).moduleId].includes(id);
-    const more = [lost.length && tr('Recorded time that is deleted too: {time}.', { time: timeText(lost) }), timed && tr('The running timer is discarded.')].filter(Boolean);
+    const more = [lost.length && tr('Recorded time that is deleted too: {time}.', { time: timeText(lost) }), timed && tr('The running timer is discarded.'),
+      collection === 'modules' && state.lessons.some((l) => l.moduleId === id) && tr('Its classes stay in the timetable.')].filter(Boolean);
     if (!await confirmDialog(tr('Delete “{name}”?', { name: item.name || item.title }), [text, ...more].join(' '), tr('Delete'))) return;
     await commit((s) => removeItem(s, collection, id));
     draftDirty = false;
@@ -1023,7 +1087,7 @@ const actions = {
     await commit((s) => detachSession(s, agentId, sessionId));
     render();
   },
-  'reload-repos': loadRepos, 'reload-repo': loadRepo, 'open-github': (repo) => call('openOnGithub', repo),
+  'reload-repos': loadRepos, 'reload-repo': loadRepo, 'reload-commit': () => loadCommit(route.id), 'older-commits': olderCommits, 'open-github': (repo) => call('openOnGithub', repo),
   'link-repo': linkRepo, 'link-assignment': linkAssignment, 'git-folder': chooseGitFolder, 'git-clone': cloneRepo,
   'git-commit': commitFiles, 'git-push': pushCommits, 'git-refresh': readGit,
   'open-folder': (id) => call('openFolder', get('assignments', id).repoFolder),

@@ -5,7 +5,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { ClaudeRunner, checkFolder, claudeStatus } from './core/claude.js';
 import { gitClone, gitCommit, gitFetch, gitPull, gitPush, gitStatus } from './core/git.js';
-import { githubIsPrivate, githubRepo, githubRepos } from './core/github.js';
+import { githubCommit, githubCommits, githubIsPrivate, githubRepo, githubRepos } from './core/github.js';
 import { Store } from './core/store.js';
 import { isRepo, validate } from './core/model.js';
 import { listSessions, readSession } from './core/transcript.js';
@@ -63,6 +63,8 @@ const actions = {
   cancelRun: () => runner.cancel(),
   githubRepos: () => githubRepos(),
   githubRepo: (repo) => githubRepo(repo),
+  githubCommits: (which) => githubCommits(which),
+  githubCommit: (which) => githubCommit(which),
   githubIsPrivate: (repo) => githubIsPrivate(repo),
   async openOnGithub(repo) {
     if (!isRepo(repo)) throw new Error('This is not a valid repository name.');

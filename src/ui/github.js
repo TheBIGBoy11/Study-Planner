@@ -11,7 +11,8 @@ const NOT_SIGNED_IN = 'Git is not signed in to GitHub on this PC.';
 const problem = (message, retry) => html`<div class="empty"><h3>${trMessage(message)}</h3>
   ${message === NOT_SIGNED_IN ? html`<p>${tr('Run this in PowerShell yourself, then try again. The app never sees your password.')}</p><pre tabindex="0">git credential-manager github login</pre>` : ''}${retry}</div>`;
 
-export const commitList = (commits) => html`<div class="list">${commits.map((c) => html`<div class="row step"><div><b>${c.title}</b><span class="sub">${c.author}, ${when(c.at)}</span></div><code class="sub">${c.id}</code></div>`)}</div>`;
+/** `open` gives the link to a commit, or nothing if GitHub does not have it. */
+export const commitList = (commits, open) => html`<div class="list">${commits.map((c, i) => html`<div class="row step"><div>${open?.(c, i) || html`<b>${c.title}</b>`}<span class="sub">${c.author}, ${when(c.at)}</span></div><code class="sub">${c.id}</code></div>`)}</div>`;
 
 export function repoRows(repos, filter, { go }) {
   const words = filter.trim().toLowerCase();
@@ -43,16 +44,32 @@ export function repoView(name, info, linked, { act, go, crumbs, fact, empty }) {
     <dl class="facts">${fact(tr('Visibility'), visibility(r.private), r.private ? '' : tr('Everyone can see it'))}${fact(tr('Main branch'), r.branch)}${fact(tr('Language'), r.language || tr('Not recorded'))}
       ${fact(tr('Last upload'), when(r.pushedAt))}${fact(tr('Open issues and pull requests'), r.openIssues)}
       ${fact(tr('Linked assignments'), linked.length ? linked.map((a) => html`<div>${go('assignment', a.id, a.title)}</div>`) : tr('None'))}</dl>
-    <section><h2 class="head">${tr('Latest commits')}</h2>${r.commits.length ? commitList(r.commits) : empty(tr('No commits yet'), tr('This repository is still empty.'))}</section>
+    <section><h2 class="head">${tr('Latest commits')}</h2>${r.commits.length ? html`<p class="muted hint">${tr('Open a commit to see its files and the README from that time.')}</p>${commitList(r.commits, (c) => go('commit', `${name}@${c.sha}`, c.title, 'link name'))}${r.more ? html`<div class="actions git-actions">${act('older-commits', tr('Show older commits'), { id: name })}</div>` : ''}` : empty(tr('No commits yet'), tr('This repository is still empty.'))}</section>
     ${r.files.length ? html`<section><h2 class="head">${tr('Files')}</h2><div class="list note"><ul class="files">${r.files.map((f) => html`<li>${f.name}${f.folder ? '/' : ''}</li>`)}</ul></div></section>` : ''}
     ${r.readme.trim() ? html`<section><h2 class="head">README</h2><div class="list note">${markdown(r.readme)}</div></section>` : ''}`;
+}
+
+const SHOWN = 1000;
+export function commitView(repo, info, { act, go, crumbs, fact, empty }) {
+  const c = info?.data;
+  const top = html`${crumbs(go('github', '', 'GitHub'), go('repo', repo, repo), c?.id || tr('One commit'))}<div class="head"><h1>${c?.title || tr('One commit')}</h1>${c?.parent ? html`<div class="actions">${go('commit', `${repo}@${c.parent}`, tr('Previous commit'), '')}</div>` : ''}</div>`;
+  if (info?.error) return html`${top}<section>${problem(info.error, act('reload-commit', tr('Try again')))}</section>`;
+  if (!c) return html`${top}<p class="muted">${tr('Loading from GitHub…')}</p>`;
+  const amount = (f) => html`<span class="sub">+${f.additions} −${f.deletions}</span>`;
+  return html`${top}${c.message && html`<p class="result">${c.message}</p>`}
+    <dl class="facts">${fact(tr('Author'), c.author || tr('Not recorded'))}${fact(tr('Date'), when(c.at))}${fact(tr('Changed files'), `${c.changed.length}${c.moreChanged ? '+' : ''}`)}${fact(tr('Lines'), `+${c.additions} −${c.deletions}`)}</dl>
+    <section><h2 class="head">${tr('Changed in this commit')}</h2>${c.changed.length ? html`<div class="list note"><ul class="files">${c.changed.map((f) => html`<li>${f.patch
+      ? html`<details class="patch"><summary>${fileLabel(f)} ${amount(f)}</summary><pre tabindex="0">${f.patch}</pre></details>` : html`${fileLabel(f)} ${amount(f)}`}</li>`)}</ul>${c.moreChanged ? html`<small>${tr('Only the first 300 files are listed.')}</small>` : ''}</div>`
+      : empty(tr('No files changed'), tr('This commit has only a message.'))}</section>
+    ${c.files.length ? html`<section><h2 class="head">${tr('All files at that time')}</h2><div class="list note"><details class="patch" ${c.files.length <= 40 ? html`open` : ''}><summary>${plural(c.files.length, 'file')}</summary><ul class="files">${c.files.slice(0, SHOWN).map((f) => html`<li>${f}</li>`)}</ul></details>${c.files.length > SHOWN || c.moreFiles ? html`<small>${tr('The list is too long and is not complete.')}</small>` : ''}</div></section>` : ''}
+    <section><h2 class="head">${tr('README at that time')}</h2>${c.readme.trim() ? html`<div class="list note">${markdown(c.readme)}</div>` : empty(tr('No README at that time'), tr('The repository had no README after this commit, or it was empty.'))}</section>`;
 }
 
 const KIND = { new: 'New', changed: 'Changed', deleted: 'Deleted', renamed: 'Renamed', conflict: 'Conflict' };
 export const fileLabel = (f) => html`${f.path} <span class="sub">${tr(KIND[f.kind])}${f.from ? ` (${f.from})` : ''}</span>`;
 
 /** The part of the repository section that depends on the folder. Shown again after every Git action. */
-export function gitPanel(assignment, info, busy, { act, fact }) {
+export function gitPanel(assignment, info, busy, { act, go, fact }) {
   const { id, repo } = assignment;
   if (busy) return html`<div class="list note"><p>${trMessage(busy)}</p></div>`;
   if (info?.error) return problem(info.error, html`<div class="actions">${act('git-refresh', tr('Try again'), { id })}${act('git-folder', tr('Choose another folder'), { id })}</div>`);
@@ -70,7 +87,7 @@ export function gitPanel(assignment, info, busy, { act, fact }) {
       ${online && info.upstream ? act('git-pull', tr('Get changes'), { id }) : ''}${info.repo ? act('git-fetch', tr('Check GitHub'), { id }) : ''}
       ${act('git-refresh', tr('Refresh'), { id })}</div>
     ${info.files.length ? html`<div class="list note"><h3>${tr('Changed files')}</h3><ul class="files">${info.files.slice(0, 100).map((f) => html`<li>${fileLabel(f)}</li>`)}</ul>${info.files.length > 100 ? html`<small>${tr('And {n} more.', { n: info.files.length - 100 })}</small>` : ''}</div>` : ''}
-    ${info.recent.length ? html`<h3 class="git-title">${tr('Latest commits on this PC')}</h3>${commitList(info.recent)}` : ''}`;
+    ${info.recent.length ? html`<h3 class="git-title">${tr('Latest commits on this PC')}</h3>${commitList(info.recent, (c, i) => info.repo && info.upstream && i >= info.ahead && go('commit', `${info.repo}@${c.id}`, c.title, 'link name'))}` : ''}`;
 }
 
 export function repoSection(a, panel, { act, go, empty }) {

@@ -36,6 +36,18 @@ export const DE = {
   'The task is removed from the work log, the schedule and the network plan.': 'Die Aufgabe verschwindet aus Arbeitsprotokoll, Zeitplan und Netzplan.', 'Its recorded time stays on the assignment.': 'Die erfasste Zeit bleibt bei der Abgabe erhalten.',
   'Deadlines from several modules fall in the same week:': 'Deadlines aus mehreren Modulen fallen in dieselbe Woche:', 'Deadlines from {n} modules in week {week}. Show details': 'Deadlines aus {n} Modulen in KW {week}. Details anzeigen',
   'Week {n}: deadlines from {count} modules': 'KW {n}: Deadlines aus {count} Modulen', 'This is only a notice. No dates are changed.': 'Das ist nur ein Hinweis. Es werden keine Termine geändert.',
+  // Timetable
+  'Timetable': 'Stundenplan', 'Add class': 'Termin hinzufügen', 'Edit class': 'Termin bearbeiten', 'Add class on {day}': 'Termin am {day} hinzufügen', 'Show weekend': 'Wochenende einblenden', 'Hide weekend': 'Wochenende ausblenden',
+  'No classes yet': 'Noch keine Termine', 'Add a class with weekday and time. It repeats every week.': 'Füge einen Termin mit Wochentag und Uhrzeit hinzu. Er wiederholt sich jede Woche.',
+  'Classes hidden on the weekend: {n}.': 'Ausgeblendete Termine am Wochenende: {n}.', 'These classes overlap:': 'Diese Termine überschneiden sich:',
+  'Leave it empty to show the name of the module.': 'Bleibt der Titel leer, steht dort der Name des Moduls.', 'Weekday': 'Wochentag', 'Start': 'Beginn', 'End': 'Ende',
+  'Room (optional)': 'Raum (optional)', 'Teacher (optional)': 'Lehrperson (optional)', 'Color': 'Farbe', 'Blue': 'Blau', 'Green': 'Grün', 'Orange': 'Orange', 'Red': 'Rot', 'Purple': 'Lila', 'Grey': 'Grau',
+  'The class is removed from the timetable.': 'Der Termin verschwindet aus dem Stundenplan.', 'Its classes stay in the timetable.': 'Seine Termine bleiben im Stundenplan.',
+  'Enter a title or choose a module.': 'Gib einen Titel ein oder wähle ein Modul.', 'Enter a start and an end time.': 'Gib Beginn und Ende an.', 'The end must be after the start, on the same day.': 'Das Ende muss nach dem Beginn liegen, am selben Tag.',
+  // Notes on hardware and operating system
+  'Operating system': 'Betriebssystem', 'Add note': 'Notiz hinzufügen', 'Edit note': 'Notiz bearbeiten', 'Nothing noted yet': 'Noch nichts notiert', 'An empty field removes the note.': 'Ein leeres Feld entfernt die Notiz.',
+  'Write down which hardware this needs, for example devices, memory or cables.': 'Notiere, welche Hardware gebraucht wird, zum Beispiel Geräte, Arbeitsspeicher oder Kabel.',
+  'Write down which operating system this needs, for example the version and settings.': 'Notiere, welches Betriebssystem gebraucht wird, zum Beispiel Version und Einstellungen.',
   // Memory log
   'Memory log': 'Gedächtnisprotokoll', 'Paste text': 'Text einfügen', 'Edit text': 'Text bearbeiten', 'Text': 'Text', 'No memory log yet': 'Noch kein Gedächtnisprotokoll',
   'Paste a text here, for example a memory note from Claude. It is only stored and shown.': 'Füge hier einen Text ein, zum Beispiel eine Gedächtnisnotiz von Claude. Er wird nur gespeichert und angezeigt.',
@@ -161,6 +173,11 @@ export const DE = {
   'Last upload': 'Zuletzt hochgeladen',
   'Open issues and pull requests': 'Offene Issues und Pull Requests',
   'Linked assignments': 'Verknüpfte Abgaben',
+  'Open a commit to see its files and the README from that time.': 'Öffne einen Commit, um seine Dateien und die README von damals zu sehen.', 'Show older commits': 'Ältere Commits anzeigen',
+  'One commit': 'Commit', 'Previous commit': 'Vorheriger Commit', 'Author': 'Autor', 'Lines': 'Zeilen', 'Changed in this commit': 'In diesem Commit geändert', 'No files changed': 'Keine Dateien geändert', 'This commit has only a message.': 'Dieser Commit enthält nur eine Nachricht.',
+  'All files at that time': 'Alle Dateien zu diesem Zeitpunkt', 'README at that time': 'README zu diesem Zeitpunkt', 'No README at that time': 'Damals keine README', 'The repository had no README after this commit, or it was empty.': 'Nach diesem Commit gab es im Repository keine README, oder sie war leer.',
+  'Only the first 300 files are listed.': 'Nur die ersten 300 Dateien sind aufgeführt.', 'The list is too long and is not complete.': 'Die Liste ist zu lang und nicht vollständig.',
+  'GitHub does not show this commit. It may not be uploaded yet.': 'GitHub zeigt diesen Commit nicht. Vielleicht ist er noch nicht hochgeladen.',
   'Latest commits': 'Letzte Commits',
   'No commits yet': 'Noch keine Commits',
   'This repository is still empty.': 'Dieses Repository ist noch leer.',
@@ -243,6 +260,7 @@ export const DE_LABELS = {
   Goal: 'Ziel', Context: 'Kontext', 'Tasks and desired outcome': 'Aufgaben und gewünschtes Ergebnis', Constraints: 'Einschränkungen', 'Completion criteria': 'Abschlusskriterien',
   'Current task': 'Aktuelle Aufgabe', 'Last task': 'Letzte Aufgabe', 'Planned task': 'Geplante Aufgabe', 'another AI tool': 'ein anderes KI-Tool',
   'No deadline': 'Keine Deadline', Done: 'Erledigt', 'Overdue today': 'Heute überfällig', 'Due today': 'Heute fällig', Tomorrow: 'Morgen',
+  Hardware: 'Hardware', 'Operating systems': 'Betriebssysteme',
   Book: 'Buch', Programming: 'Programmieren', Mathematics: 'Mathematik', Science: 'Naturwissenschaft', Statistics: 'Statistik', Languages: 'Sprachen', Law: 'Recht', Writing: 'Schreiben', 'Social studies': 'Sozialwissenschaft', Health: 'Gesundheit', Systems: 'Systeme', 'General studies': 'Allgemein',
   'Module name': 'Modulname', 'Assignment title': 'Abgabentitel', 'Agent name': 'Agentenname', 'Step title': 'Aufgabentitel', 'Prompt title': 'Prompt-Titel', 'Actual time': 'Tatsächlicher Aufwand',
   'A planned start needs a deadline as its end.': 'Ein geplanter Start braucht eine Deadline als Ende.', 'The planned start is after the end.': 'Der geplante Start liegt nach dem Ende.', 'Add an end or a duration to the planned start.': 'Gib zum geplanten Start ein Ende oder eine Dauer an.',
@@ -291,11 +309,11 @@ const DE_PATTERNS = {
   '{n} days left': 'Noch {n} Tage', '{n} day overdue': '{n} Tag überfällig', '{n} days overdue': '{n} Tage überfällig',
   'Not saved. {e}': 'Nicht gespeichert. {e}', 'The prompt was copied, but its history entry failed. {e}': 'Der Prompt wurde kopiert, aber der Eintrag im Verlauf ist fehlgeschlagen. {e}',
   '{what} is required.': '„{what}“ fehlt noch.', '{what} is not a valid number.': '„{what}“ ist keine gültige Zahl.', 'The data file is damaged: {e}': 'Die Datendatei ist beschädigt: {e}', 'The data file could not be read: {e}': 'Die Datendatei konnte nicht gelesen werden: {e}',
-  'Unsupported data version: {v}.': 'Nicht unterstützte Datenversion: {v}.', '"{name}" has an invalid memory log.': '„{name}“ hat ein ungültiges Gedächtnisprotokoll.', '"{name}" has an invalid planned date.': '„{name}“ hat ein ungültiges geplantes Datum.', '"{name}" has an invalid deadline.': '„{name}“ hat eine ungültige Deadline.',
+  'Unsupported data version: {v}.': 'Nicht unterstützte Datenversion: {v}.', '"{name}" has an invalid note.': '„{name}“ hat eine ungültige Notiz.', '"{name}" has an invalid memory log.': '„{name}“ hat ein ungültiges Gedächtnisprotokoll.', '"{name}" has an invalid planned date.': '„{name}“ hat ein ungültiges geplantes Datum.', '"{name}" has an invalid deadline.': '„{name}“ hat eine ungültige Deadline.',
   'This session is already linked to "{name}". Linking it twice would double-count its tokens.': 'Diese Sitzung ist schon mit „{name}“ verknüpft. Eine zweite Verknüpfung würde ihre Tokens doppelt zählen.',
 };
 const NOUNS = {
-  commit: ['Commit', 'Commits'],
+  commit: ['Commit', 'Commits'], file: ['Datei', 'Dateien'],
   agent: ['Agent', 'Agenten'], assignment: ['Abgabe', 'Abgaben'], prompt: ['Prompt', 'Prompts'], revision: ['Überarbeitung', 'Überarbeitungen'], addition: ['Ergänzung', 'Ergänzungen'],
   line: ['Zeile', 'Zeilen'], day: ['Tag', 'Tage'], 'logged task': ['eingetragene Aufgabe', 'eingetragene Aufgaben'], master: ['Master', 'Master'], 'sub-agent': ['Sub-Agent', 'Sub-Agents'], single: ['einzeln', 'einzeln'],
 };

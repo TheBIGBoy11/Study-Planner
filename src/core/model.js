@@ -1,6 +1,7 @@
 // Pure data rules shared by the main process, the interface and the tests.
 // Nothing here touches the disk, the network or any AI service.
 import { inOrder } from './network.js';
+import { checkLesson } from './timetable.js';
 import { MAX_ENTRY_SECONDS, isDay } from './time.js';
 
 export const SCHEMA_VERSION = 1;
@@ -10,8 +11,11 @@ export const STATUS_LABEL = {
   'in-progress': 'In progress',
   completed: 'Completed',
 };
+export const ASSIGNMENT_TYPES = { assignment: 'Assignment', project: 'Project', hardware: 'Hardware', 'operating-systems': 'Operating systems' };
+/** Optional notes per assignment: field name and heading. */
+export const NEED_NOTES = { hardwareNotes: 'Hardware', osNotes: 'Operating system' };
 export const AGENT_KINDS = { master: 'Master', sub: 'Sub-agent', single: 'Single agent' };
-export const COLLECTIONS = ['modules', 'assignments', 'agents', 'steps', 'prompts', 'timeEntries'];
+export const COLLECTIONS = ['modules', 'assignments', 'agents', 'steps', 'prompts', 'timeEntries', 'lessons'];
 export const PROMPT_FIELDS = [
   ['goal', 'Goal'],
   ['context', 'Context'],
@@ -25,7 +29,7 @@ export const isRepo = (v) => typeof v === 'string' && /^\w[\w.-]*\/[\w.-]+$/.tes
 export const sameRepo = (a, b) => Boolean(a && b) && a.toLowerCase() === b.toLowerCase();
 
 export const emptyState = () => ({
-  version: SCHEMA_VERSION, modules: [], assignments: [], agents: [], steps: [], prompts: [], timeEntries: [], timer: null,
+  version: SCHEMA_VERSION, modules: [], assignments: [], agents: [], steps: [], prompts: [], timeEntries: [], timer: null, lessons: [], showWeekend: false,
 });
 
 /** Throws a readable error if the data is not something this app can safely use. */
@@ -36,6 +40,9 @@ export function validate(state) {
   // Files from before time tracking simply have no entries yet. Everything else in them stays as it is.
   state.timeEntries ??= [];
   state.timer ??= null;
+  // The same goes for files from before the timetable.
+  state.lessons ??= [];
+  state.showWeekend ??= false;
   const ids = {};
   for (const name of COLLECTIONS) {
     if (!Array.isArray(state[name])) fail(`The "${name}" list is missing.`);
@@ -63,6 +70,7 @@ export function validate(state) {
       if (a.plannedStart > a.deadline) fail('The planned start is after the end.');
     }
     if (a.memory !== undefined && typeof a.memory !== 'string') fail(`"${a.title}" has an invalid memory log.`);
+    for (const k of Object.keys(NEED_NOTES)) if (a[k] !== undefined && typeof a[k] !== 'string') fail(`"${a.title}" has an invalid note.`);
     if (a.repo && !isRepo(a.repo)) fail(`"${a.title}" has an invalid GitHub link.`);
     if (a.repoFolder && typeof a.repoFolder !== 'string') fail(`"${a.title}" has an invalid GitHub link.`);
     amount(a.effortHours, 'Planned effort');
@@ -113,6 +121,8 @@ export function validate(state) {
     if (!isDay(e.date)) fail('A time entry has an invalid date.');
     if (!Number.isInteger(e.seconds) || e.seconds < 1 || e.seconds > MAX_ENTRY_SECONDS) fail('A time entry has an invalid duration.');
   }
+  for (const l of state.lessons) checkLesson(l, ids.modules, fail);
+  if (typeof state.showWeekend !== 'boolean') fail('The timetable has an invalid setting.');
   if (state.timer) {
     target(state.timer, 'The timer');
     if (!Number.isFinite(Date.parse(state.timer.startedAt))) fail('The timer has an invalid start.');
@@ -216,7 +226,7 @@ export function removeItem(state, collection, id) {
     return gone;
   };
   const gone = { modules: new Set(), assignments: new Set(), agents: new Set() };
-  if (['steps', 'prompts', 'timeEntries'].includes(collection)) {
+  if (['steps', 'prompts', 'timeEntries', 'lessons'].includes(collection)) {
     drop(collection, (x) => x.id === id);
     // Time recorded on a deleted task was still spent, so it stays on the assignment.
     if (collection === 'steps') for (const s of next.steps) if (s.predecessors) s.predecessors = s.predecessors.filter((p) => p !== id);
@@ -231,6 +241,8 @@ export function removeItem(state, collection, id) {
   drop('timeEntries', (x) => gone.assignments.has(x.assignmentId));
   if (next.timer && gone.assignments.has(next.timer.assignmentId)) next.timer = null;
   for (const s of next.steps) if (gone.agents.has(s.agentId)) s.agentId = null;
+  // Classes stay in the timetable under the name they were shown with.
+  for (const l of next.lessons) if (gone.modules.has(l.moduleId)) { l.title ||= state.modules.find((m) => m.id === l.moduleId).name; l.moduleId = null; }
   for (const p of next.prompts) {
     if (gone.modules.has(p.moduleId)) p.moduleId = null;
     if (gone.assignments.has(p.assignmentId)) p.assignmentId = null;

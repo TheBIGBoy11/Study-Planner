@@ -6,6 +6,7 @@ import { isRepo } from './model.js';
 
 const API = 'https://api.github.com';
 const PAGES = 10;
+const COMMITS = 20; // per page of the history
 
 async function signIn() {
   const answer = await git(['credential', 'fill'], { cwd: os.homedir(), input: 'protocol=https\nhost=github.com\n\n', allowFail: true });
@@ -21,8 +22,8 @@ async function read(token, path, { raw = false, missing } = {}) {
       headers: { Authorization: `Bearer ${token}`, Accept: raw ? 'application/vnd.github.raw+json' : 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', 'User-Agent': 'study-planner' },
       signal: AbortSignal.timeout(20_000),
     });
-    // 409 is GitHub's answer for a repository without any commit.
-    if ([404, 409].includes(res.status) && missing !== undefined) return missing;
+    // 409 is GitHub's answer for a repository without any commit, 422 for a commit it does not know.
+    if ([404, 409, 422].includes(res.status) && missing !== undefined) return missing;
     if (res.ok) return raw ? await res.text() : await res.json();
   } catch { throw new Error('GitHub could not be reached. Check your internet connection.'); }
   if (res.status === 401) throw new Error('GitHub did not accept the sign-in stored on this PC.');
@@ -53,16 +54,53 @@ export async function githubRepos() {
 
 const check = (repo) => { if (!isRepo(repo)) throw new Error('This is not a valid repository name.'); return `/repos/${repo}`; };
 
+const commitInfo = (c) => ({ id: c.sha.slice(0, 7), sha: c.sha, at: c.commit.author?.date, author: c.commit.author?.name || '', title: c.commit.message.split('\n')[0] });
+const history = async (token, at, page) => {
+  const list = await read(token, `${at}/commits?per_page=${COMMITS}&page=${page}`, { missing: [] });
+  return { commits: list.map(commitInfo), page, more: list.length === COMMITS };
+};
+
+/** One page of older commits. Page 1 comes with the repository. */
+export async function githubCommits({ repo, page }) {
+  const at = check(repo);
+  if (!Number.isInteger(page) || page < 1) throw new Error('This is not a valid page.');
+  return history(await signIn(), at, page);
+}
+
+const KINDS = { added: 'new', copied: 'new', removed: 'deleted', renamed: 'renamed' };
+
+/** One commit: what it changed, and the README and all files as they were right after it. */
+export async function githubCommit({ repo, id }) {
+  const at = check(repo);
+  if (!/^[0-9a-f]{7,40}$/.test(id)) throw new Error('This is not a valid commit.');
+  const token = await signIn();
+  const c = await read(token, `${at}/commits/${id}`, { missing: null });
+  if (!c) throw new Error('GitHub does not show this commit. It may not be uploaded yet.');
+  const [readme, tree] = await Promise.all([
+    read(token, `${at}/readme?ref=${c.sha}`, { raw: true, missing: '' }),
+    read(token, `${at}/git/trees/${c.sha}?recursive=1`, { missing: { tree: [] } }),
+  ]);
+  const files = c.files || [];
+  return {
+    ...commitInfo(c), message: c.commit.message.split('\n').slice(1).join('\n').trim(), parent: c.parents?.[0]?.sha || '',
+    additions: c.stats?.additions ?? 0, deletions: c.stats?.deletions ?? 0,
+    changed: files.map((f) => ({ path: f.filename, kind: KINDS[f.status] || 'changed', from: f.previous_filename || '', additions: f.additions, deletions: f.deletions, patch: (f.patch || '').slice(0, 50_000) })),
+    moreChanged: files.length >= 300,
+    files: tree.tree.filter((f) => f.type !== 'tree').map((f) => f.path), moreFiles: Boolean(tree.truncated),
+    readme: readme.slice(0, 200_000),
+  };
+}
+
 export async function githubRepo(repo) {
   const at = check(repo);
   const token = await signIn();
-  const [info, commits, files, readme] = await Promise.all([
-    read(token, at), read(token, `${at}/commits?per_page=10`, { missing: [] }),
+  const [info, log, files, readme] = await Promise.all([
+    read(token, at), history(token, at, 1),
     read(token, `${at}/contents`, { missing: [] }), read(token, `${at}/readme`, { raw: true, missing: '' }),
   ]);
   return {
     ...summary(info), openIssues: info.open_issues_count,
-    commits: commits.map((c) => ({ id: c.sha.slice(0, 7), at: c.commit.author?.date, author: c.commit.author?.name || '', title: c.commit.message.split('\n')[0] })),
+    ...log,
     files: files.map((f) => ({ name: f.name, folder: f.type === 'dir' })).sort((a, b) => b.folder - a.folder || a.name.localeCompare(b.name)),
     readme: readme.slice(0, 200_000),
   };
