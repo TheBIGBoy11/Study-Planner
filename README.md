@@ -60,6 +60,7 @@ git credential-manager github login
 
 - **GitHub page:** lists the repositories your account can open, private ones included. A repository page shows its commits (older ones on request), the files at the top level and the README. This only reads from GitHub.
 - **Commit page:** open any commit to see which files it changed and how, all files at that time, and the README at that time.
+- **Add to module:** open the list next to a repository and click a module. This creates a linked project there, which you can rename or complete later.
 - **Linking:** link a repository on its page or on an assignment. Then copy it to this PC, or choose the folder if you already have it. A Git folder without GitHub works too, but can only commit.
 - **Commit** saves the files you tick on this PC. **Upload** first shows the target, whether it is public, and the commits, and starts after you confirm.
 - **Get changes** takes over new commits from GitHub. If your PC and GitHub both have new commits, the app stops and changes nothing. Combine them in a Git program.

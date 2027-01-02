@@ -14,36 +14,49 @@ const problem = (message, retry) => html`<div class="empty"><h3>${trMessage(mess
 /** `open` gives the link to a commit, or nothing if GitHub does not have it. */
 export const commitList = (commits, open) => html`<div class="list">${commits.map((c, i) => html`<div class="row step"><div>${open?.(c, i) || html`<b>${c.title}</b>`}<span class="sub">${c.author}, ${when(c.at)}</span></div><code class="sub">${c.id}</code></div>`)}</div>`;
 
-export function repoRows(repos, filter, { go }) {
+/** Opens on the first click, adds on the second. Modules that already contain the repository are ticked. */
+const moduleMenu = (repo, { act, modules, withRepo }, cls = '') => {
+  const inside = new Set(withRepo(repo).map((a) => a.moduleId));
+  return html`<details class="menu" name="module-menu"><summary class="${cls}" aria-label="${tr('Add {name} to a module', { name: repo })}">${tr('Add to module')}</summary><div>${modules.map((m) => (inside.has(m.id)
+    ? html`<span class="muted">✓ ${m.name}</span>` : act('repo-to-module', m.name, { id: repo, arg: m.id })))}${modules.length ? '' : act('new-module', tr('Add module'))}</div></details>`;
+};
+/** The places in the planner that belong to a repository, as links. */
+const places = (repo, { go, modules, withRepo }) => withRepo(repo).map((a) => html`<div class="place">${go('assignment', a.id, `${modules.find((m) => m.id === a.moduleId).name} / ${a.title}`)}</div>`);
+
+export function repoRows(repos, filter, tools) {
+  const { go } = tools;
   const words = filter.trim().toLowerCase();
   const list = repos.filter((r) => `${r.name} ${r.description} ${r.language}`.toLowerCase().includes(words));
   if (!list.length) return html`<p class="muted">${tr('No repository matches your search.')}</p>`;
-  return html`<div class="list">${list.map((r) => html`<div class="row prompt-row">
-    <div>${go('repo', r.name, r.name, 'link name')}${r.description && html`<span class="sub">${r.description}</span>`}</div>
+  return html`<div class="list">${list.map((r) => html`<div class="row repo-row">
+    <div>${go('repo', r.name, r.name, 'link name')}${r.description && html`<span class="sub">${r.description}</span>`}${places(r.name, tools)}</div>
     <span class="sub">${r.language}</span><span class="sub">${visibility(r.private)}${r.archived && `, ${tr('archived')}`}</span>
-    <span class="sub">${tr('Changed {when}', { when: when(r.pushedAt) })}</span></div>`)}</div>`;
+    <span class="sub">${tr('Changed {when}', { when: when(r.pushedAt) })}</span>${moduleMenu(r.name, tools)}</div>`)}</div>`;
 }
 
-export function reposView(hub, filter, { act, go, empty }) {
+export function reposView(hub, filter, tools) {
+  const { act, empty } = tools;
   const head = html`<div class="head"><h1>GitHub</h1><div class="actions">${hub.data || hub.error ? act('reload-repos', tr('Refresh')) : ''}</div></div>`;
   if (hub.error) return html`${head}<section>${problem(hub.error, act('reload-repos', tr('Try again')))}</section>`;
   if (!hub.data) return html`${head}<p class="muted">${tr('Loading from GitHub…')}</p>`;
   const { login, repos, more } = hub.data;
   return html`${head}<p class="muted">${tr('Signed in as {name} through Git on this PC. Loaded {when}.', { name: login, when: when(hub.at) })}</p>
     <section>${repos.length ? html`<div class="field search"><label for="repo-filter">${tr('Search repositories')}</label><input id="repo-filter" type="search" value="${filter}"></div>
-      <div id="repo-list">${repoRows(repos, filter, { go })}</div>${more ? html`<p class="muted">${tr('Only the 1000 most recently changed repositories are listed.')}</p>` : ''}`
+      <div id="repo-list">${repoRows(repos, filter, tools)}</div>${more ? html`<p class="muted">${tr('Only the 1000 most recently changed repositories are listed.')}</p>` : ''}`
       : empty(tr('No repositories yet'), tr('Repositories you create on GitHub appear here.'))}</section>`;
 }
 
-export function repoView(name, info, linked, { act, go, crumbs, fact, empty }) {
-  const top = html`${crumbs(go('github', '', 'GitHub'), name)}<div class="head"><h1>${name.split('/')[1]}</h1><div class="actions">${act('reload-repo', tr('Refresh'), { id: name })}${act('open-github', tr('Open on GitHub'), { id: name })}${act('link-assignment', tr('Link to an assignment'), { id: name, cls: 'primary' })}</div></div>`;
+export function repoView(name, info, tools) {
+  const { act, go, crumbs, fact, empty } = tools;
+  const linked = places(name, tools);
+  const top = html`${crumbs(go('github', '', 'GitHub'), name)}<div class="head"><h1>${name.split('/')[1]}</h1><div class="actions">${act('reload-repo', tr('Refresh'), { id: name })}${act('open-github', tr('Open on GitHub'), { id: name })}${act('link-assignment', tr('Link to an assignment'), { id: name })}${moduleMenu(name, tools, 'primary')}</div></div>`;
   if (info?.error) return html`${top}<section>${problem(info.error, act('reload-repo', tr('Try again'), { id: name }))}</section>`;
   if (!info) return html`${top}<p class="muted">${tr('Loading from GitHub…')}</p>`;
   const r = info.data;
   return html`${top}${r.description && html`<p class="result">${r.description}</p>`}
     <dl class="facts">${fact(tr('Visibility'), visibility(r.private), r.private ? '' : tr('Everyone can see it'))}${fact(tr('Main branch'), r.branch)}${fact(tr('Language'), r.language || tr('Not recorded'))}
       ${fact(tr('Last upload'), when(r.pushedAt))}${fact(tr('Open issues and pull requests'), r.openIssues)}
-      ${fact(tr('Linked assignments'), linked.length ? linked.map((a) => html`<div>${go('assignment', a.id, a.title)}</div>`) : tr('None'))}</dl>
+      ${fact(tr('Linked assignments'), linked.length ? linked : tr('None'))}</dl>
     <section><h2 class="head">${tr('Latest commits')}</h2>${r.commits.length ? html`<p class="muted hint">${tr('Open a commit to see its files and the README from that time.')}</p>${commitList(r.commits, (c) => go('commit', `${name}@${c.sha}`, c.title, 'link name'))}${r.more ? html`<div class="actions git-actions">${act('older-commits', tr('Show older commits'), { id: name })}</div>` : ''}` : empty(tr('No commits yet'), tr('This repository is still empty.'))}</section>
     ${r.files.length ? html`<section><h2 class="head">${tr('Files')}</h2><div class="list note"><ul class="files">${r.files.map((f) => html`<li>${f.name}${f.folder ? '/' : ''}</li>`)}</ul></div></section>` : ''}
     ${r.readme.trim() ? html`<section><h2 class="head">README</h2><div class="list note">${markdown(r.readme)}</div></section>` : ''}`;

@@ -201,8 +201,8 @@ const views = {
     ])}${ganttView({ state, zoom, collapsed, act, go })}`;
   },
 
-  github: () => reposView(hub, repoFilter, { act, go, empty }),
-  repo: (name) => repoView(name, repoInfo.get(name), sortAssignments(state.assignments.filter((a) => sameRepo(a.repo, name))), { act, go, crumbs, fact, empty }),
+  github: () => reposView(hub, repoFilter, repoTools()),
+  repo: (name) => repoView(name, repoInfo.get(name), repoTools()),
   commit: (id) => commitView(id.split('@')[0], commitInfo.get(id), { act, go, crumbs, fact, empty }),
 
   module(id) {
@@ -875,6 +875,22 @@ async function linkRepo(id) {
   if (done) render();
 }
 
+const withRepo = (name) => sortAssignments(state.assignments.filter((a) => sameRepo(a.repo, name)));
+const repoTools = () => ({ act, go, crumbs, fact, empty, withRepo, modules: sortModules(state.modules) });
+
+/** Creates a project for a repository inside the chosen module. Everything else can be filled in later. */
+async function repoToModule(repo, moduleId) {
+  const title = repo.split('/')[1];
+  await commit((s) => {
+    if (s.assignments.some((a) => a.moduleId === moduleId && sameRepo(a.repo, repo))) return s;
+    const now = stamp();
+    s.assignments.push({ id: crypto.randomUUID(), title, moduleId, type: 'project', deadline: '', deadlineTime: '', status: 'not-started', progress: null, effortHours: null, notes: '', completedAt: null, repo, repoFolder: null, createdAt: now, updatedAt: now });
+    return s;
+  });
+  render();
+  toast(tr('“{name}” now belongs to the module “{module}”.', { name: title, module: get('modules', moduleId).name }));
+}
+
 async function linkAssignment(repo) {
   const list = sortAssignments(state.assignments);
   if (!list.length) throw new Error(tr('Add an assignment first.'));
@@ -1088,7 +1104,7 @@ const actions = {
     render();
   },
   'reload-repos': loadRepos, 'reload-repo': loadRepo, 'reload-commit': () => loadCommit(route.id), 'older-commits': olderCommits, 'open-github': (repo) => call('openOnGithub', repo),
-  'link-repo': linkRepo, 'link-assignment': linkAssignment, 'git-folder': chooseGitFolder, 'git-clone': cloneRepo,
+  'link-repo': linkRepo, 'link-assignment': linkAssignment, 'repo-to-module': repoToModule, 'git-folder': chooseGitFolder, 'git-clone': cloneRepo,
   'git-commit': commitFiles, 'git-push': pushCommits, 'git-refresh': readGit,
   'open-folder': (id) => call('openFolder', get('assignments', id).repoFolder),
   async 'git-fetch'(id) {
@@ -1148,6 +1164,9 @@ document.addEventListener('click', (e) => {
   if (el) guard(() => actions[el.dataset.act](el.dataset.id || '', el.dataset.arg || '', el));
 });
 
+// An open menu closes when something else is clicked.
+document.addEventListener('click', (e) => { for (const m of document.querySelectorAll('.menu[open]')) if (!m.contains(e.target)) m.open = false; });
+
 document.addEventListener('change', (e) => {
   const { change, id, arg } = e.target.dataset;
   if (change === 'sort') { sortBy = e.target.value; render(); }
@@ -1160,7 +1179,7 @@ document.addEventListener('change', (e) => {
 });
 
 document.addEventListener('input', (e) => {
-  if (e.target.id === 'repo-filter') { repoFilter = e.target.value; document.querySelector('#repo-list').innerHTML = repoRows(hub.data.repos, repoFilter, { go }); }
+  if (e.target.id === 'repo-filter') { repoFilter = e.target.value; document.querySelector('#repo-list').innerHTML = repoRows(hub.data.repos, repoFilter, repoTools()); }
   const form = e.target.closest('#prompt-form');
   if (!form) return;
   const { name, value } = e.target;
