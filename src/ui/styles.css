@@ -135,6 +135,10 @@ button.clash { padding: 1px 6px; border-color: var(--warn); color: var(--warn); 
 
 /* GitHub */
 .search { max-width: 420px; margin-bottom: 14px; }
+.repo-row { grid-template-columns: minmax(150px, 2fr) 90px 80px minmax(120px, 1fr) auto; }
+.menu { position: relative; } .menu summary { list-style: none; cursor: pointer; white-space: nowrap; padding: 6px 13px; border: 1px solid var(--line); border-radius: 7px; background: var(--panel); } .menu summary:hover { border-color: var(--field); } .menu summary::after { content: " ▾"; }
+.menu summary.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
+.menu > div { position: absolute; right: 0; top: calc(100% + 4px); z-index: 4; min-width: 100%; width: max-content; max-width: 320px; max-height: 300px; overflow-y: auto; display: grid; padding: 4px; background: var(--panel); border: 1px solid var(--field); border-radius: 9px; box-shadow: var(--shadow); } .menu > div > * { border: 0; background: none; text-align: left; padding: 7px 12px; } .menu > div > button:hover { background: var(--tint); }
 .repo-line { display: flex; align-items: center; gap: 8px; } .git-facts { margin-top: 14px; } .git-actions { margin-top: 14px; } .git-title { margin: 20px 0 8px; }
 .files .sub { display: inline; margin-left: 6px; font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; }
 
@@ -183,5 +187,6 @@ th, td { text-align: left; vertical-align: top; padding: 10px 14px; border-botto
   .assignment { grid-template-columns: 116px 1fr 128px; } .assignment .focus, .assignment .extra { grid-column: 2; }
   .agent, .prompt-row { grid-template-columns: 1fr 128px; }
   .builder { grid-template-columns: 1fr; }
+  .repo-row { grid-template-columns: 1fr auto; } .repo-row > .sub { display: none; }
 }
 @media (max-width: 860px) { .gantt { --label: 210px; } body { grid-template-columns: 190px 1fr; } .facts .wide { grid-column: auto; } }

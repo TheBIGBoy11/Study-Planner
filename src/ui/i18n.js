@@ -165,6 +165,7 @@ export const DE = {
   'No repositories yet': 'Noch keine Repositories',
   'Repositories you create on GitHub appear here.': 'Repositories, die du auf GitHub anlegst, erscheinen hier.',
   'Open on GitHub': 'Auf GitHub öffnen',
+  'Add to module': 'Zu Modul hinzufügen', 'Add {name} to a module': '{name} zu einem Modul hinzufügen', '“{name}” now belongs to the module “{module}”.': '„{name}“ gehört jetzt zum Modul „{module}“.',
   'Link to an assignment': 'Mit Abgabe verknüpfen',
   'Visibility': 'Sichtbarkeit',
   'Everyone can see it': 'Jeder kann es sehen',
